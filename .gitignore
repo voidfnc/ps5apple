@@ -28,8 +28,20 @@ __pycache__/
 .DS_Store
 Thumbs.db
 
-# Secrets: never commit tokens, cookies, or account material
+# Secrets: never commit tokens, cookies, or account material.
+# Broad on purpose: a bare "*.token" misses a file named e.g.
+# "your.media-user-token" (ends in -token, not .token), so match the
+# token/cookie material by name directly as well.
 *.token
 *.cookie
+*media-user-token*
+*media_user_token*
+*.mut
+cookies.json
+*cookie-jar*
+*.cookies.json
+secrets/
+*.pem
+*.key
 .env
 .env.*
