@@ -1,0 +1,35 @@
+# Dumped Apple Music frontends and any other proprietary material: never committed.
+dumps/
+*.dump
+*.bak
+*.orig
+
+# Backups the payload makes, and local scratch
+backup/
+scratch/
+*.log
+
+# Build output
+build/
+out/
+*.elf
+*.bin
+*.o
+
+# Host-side tooling
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Secrets: never commit tokens, cookies, or account material
+*.token
+*.cookie
+.env
+.env.*
