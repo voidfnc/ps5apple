@@ -481,3 +481,65 @@ the pin (prosperopatches keeps every version). The hash gate covers the rest.
 
 Mirror spotless exactly: ps5apple never includes, downloads, or links a copy of the app, Sony's or
 anyone's. The user supplies their own package. We ship the generic merger/verifier and the payload.
+
+## Roadmap
+
+Two planned improvements toward a seamless, download-and-go experience. Both preserve the delivery
+safety invariant (no nullfs overlay is ever left on `app0` to race ShellCore's `ProcessTerm`).
+
+### A. Hands-off first run (auto close + relaunch)
+
+Today the first launch after install only *stages* the overlay (that run stays unpatched) and a toast
+asks the user to close and reopen Apple Music manually. Goal: do that automatically.
+
+- **Mechanism (on-console, in the watcher ELF).** After staging completes on the first launch, a
+  one-shot detached thread: toast → cleanly close Apple Music → wait until the old sandbox is fully
+  gone → relaunch it → the existing mount path patches the fresh run. APIs (all present in the SDK
+  stubs, declared by hand since no headers ship): `sceLncUtilKillApp` (app id from
+  `sceKernelGetAppInfo`), with `sceSystemServiceKillApp` as fallback, for the close;
+  `sceUserServiceGetForegroundUser` + `sceSystemServiceLaunchApp` for the relaunch. Link
+  `-lSceSystemService -lSceUserService`.
+- **Why it's safe.** The staging run has nothing mounted, so closing it cannot trip the ShellCore
+  abort. The one new hazard is mounting onto a *dying* sandbox if the relaunch is detected before the
+  old sandbox finishes tearing down — closed by a mandatory "no `PPSA03622_*` sandbox exists"
+  gate (stable for N checks + settle delay) before any relaunch. The relaunched run mounts with the
+  fast `NOTE_EXIT` unmount armed exactly as today.
+- **Exactly once.** An in-memory latch plus a persistent spent marker (`/data/ps5apple/autorestart.done`,
+  keyed on the build hash) means at most one auto-restart per install/build; normal patched runs and
+  user-initiated sessions are never auto-closed.
+- **Fallbacks.** Any failure (close fails, sandbox won't clear, relaunch refused — including this
+  console's intermittent kstuff PPR boot failure that fails *any* content launch) degrades to the
+  current manual "close & reopen" toast. Never hangs, never loops, never crashes.
+- **Toasts.** "setting up patch (first run)…" → "patch ready — restarting Apple Music…" → "patch
+  active — sign in". **Knobs.** Default on once validated; off until then; kill-switch file
+  `/data/ps5apple/no_autorestart` restores the manual flow with no rebuild.
+
+### B. Universal, download-and-go release (no per-user token baking)
+
+Goal: a first-time user who does not want to build anything downloads one prebuilt `.elf` from a
+GitHub Release, loads it in Payload Manager, opens Apple Music, and signs in with **their own** Apple
+ID — no `media-user-token`, no build step.
+
+- **The patch already separates into two layers.** (1) `force-first-party-auth` — a single
+  length-neutral byte flip that makes the app use Apple's **own in-app sign-in** instead of the PSN
+  link dialog; carries **no secret**. (2) `account-seed` — bakes the owner's `media-user-token` so the
+  app is pre-signed-in; this is the *only* per-user, secret-bearing edit. A universal release is the
+  **flip-only** build (flip + the `Metrics.js` null-guard), where each user signs in live.
+- **Two engineering changes.** (1) **Patch on-console instead of shipping patched files.** Today the
+  payload overlays pre-built `launcher.js`/`Metrics.js` from `real_upper/app/`. A universal build
+  cannot ship those (modified Apple code, and it would still be per-user). Instead the payload reads
+  the user's **own** installed `launcher.js` from the live `app0`, applies the flip + guard
+  on-console (gated on the known original hash, refusing unknown builds), and overlays the result —
+  ships zero Apple code, bakes zero secrets, one ELF for everyone on app `01.000.035`. (2) **Release
+  packaging:** build the flip-only ELF, attach to a GitHub Release, write a minimal Payload-Manager
+  install doc.
+- **The make-or-break unknown (needs on-console validation).** Whether Apple's in-app sign-in on the
+  flip-only build actually completes **and persists** on a PSN-signed-out console — and whether it
+  presents a scan-to-sign-in (QR / "sign in on another device") flow or an on-screen Apple ID +
+  password + 2FA prompt. The `account-seed` (token) build is the proven path; the live-sign-in path is
+  plausible and is the right target for public release, but is unverified. First step of B is this
+  test; if live sign-in does not persist, fall back options include the documented auth-robustness
+  edits. The token build remains a local power-user option and is **never** published (it would leak a
+  credential).
+- **Version lock.** Offsets are specific to app `01.000.035`; a store update re-anchors them. The
+  on-console hash gate already refuses anything else.
