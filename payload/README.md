@@ -1,7 +1,7 @@
 # payload/
 
 The resident watcher ELF that delivers the patched frontend on the console. Contains the HTTP
-capture server (phone-first token setup), the on-console seed-driven patch generator, and the
+capture server (on-TV and phone token setup), the on-console seed-driven patch generator, and the
 `nullfs` overlay/mount machinery. Ships no Apple code; design derives from spotless (GPL-3.0).
 
 ## Source layout

@@ -168,9 +168,11 @@ other firmwares are welcome.
 Only Apple Music **01.000.035** is supported — the payload refuses any other build by hash. App
 versions map to a *minimum* firmware (`.035`→12.00, `.036`→12.40, `.037`→12.70, `.038`→13.00,
 `.039`→14.00), and PlayStation's required firmware is a floor, not an exact match, so **01.000.035 is
-expected to install and run on firmware newer than 12.00 and the patch applies unchanged** — unverified
-above 12.00, and a reported online media-app license check on newer firmware (`CE-100096-6`) could
-interfere.
+expected to install and run on firmware newer than 12.00 and the patch applies unchanged** — tested
+only on 12.00 and expected across 12.00–13.60, with the open risk **above firmware 12.40**, where a
+reported online media-app license check (`CE-100096-6`) could interfere. See
+[COMPATIBILITY.md](COMPATIBILITY.md) for the full version→firmware table and the per-firmware install
+ceiling.
 
 Supporting a newer app version needs a fresh dump of that version's bundle and its own patch
 definition: the *named* anchors (`supportsFirstPartyAuth`, `isSubscribed`, the AMSKit keys) tend to
