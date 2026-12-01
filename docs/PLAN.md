@@ -539,11 +539,21 @@ APIs are header-less in the SDK (declared by hand in the source) and linked via
 
 ### B. Universal, download-and-go release — phone-first self-seed (LOCKED 2026-12-01)
 
-> **STATUS — DESIGN LOCKED, IMPLEMENTATION IN PROGRESS.** Live-sign-in proved unachievable
-> (attestation wall; details in `run-logs/am-probe/`). We pivoted to **owner-supplied, on-console
-> captured** token: owner signs into `music.apple.com` on their **phone**, taps a bookmarklet, the
-> PS5 receives the token on a LAN HTTP endpoint and self-seeds. All on-console, no PC build, no
-> pre-baked token.
+> **STATUS — VALIDATED END-TO-END on hardware (desktop browser), 2026-11-30.** Live-sign-in proved
+> unachievable (attestation wall; details in `run-logs/am-probe/`). We pivoted to
+> **owner-supplied, on-console captured** token: owner signs into `music.apple.com`, taps a
+> bookmarklet, the PS5 receives the token on a LAN HTTP endpoint and self-seeds. All on-console, no
+> PC build, no pre-baked token. Confirmed on a **desktop/laptop browser** with a real Apple ID:
+> bookmarklet → `token imported` → Apple Music stages → auto-restarts → **signed in**. Fixed one
+> on-console bug found during this test: `access(2)` tests the real uid but the payload runs with an
+> elevated effective uid, so `access()` on the 0600 `seed.json` wrongly returned EACCES and the
+> watcher refused to stage; replaced with a `stat()`-based `path_exists()` (commit `5c4dec4`).
+>
+> **Known limitation — iOS Safari blocks the bookmarklet** ("JavaScript is not allowed to be used
+> this way"). It is an Apple restriction on `javascript:` bookmarklets, not a ps5apple bug, with no
+> reliable workaround on iOS 17/18; iOS Chrome/Brave/Edge/Firefox share WebKit and the same wall.
+> The desktop path is the verified route today. Mobile-capture research (2026-11-30) ranked the
+> fixes — see [§B.1 Mobile capture](#b1-mobile-capture-making-the-iphone-path-work) below.
 
 **Goal.** A first-time user downloads **one** prebuilt `ps5apple.elf` from a GitHub Release, loads
 it in Payload Manager, opens the setup URL on their phone, signs into Apple Music with their own
@@ -622,3 +632,41 @@ on-console hash gate already refuses anything else.
   "no-patch" injection, kept as a research direction for v2.
 - Details in `run-logs/am-probe/progress-2026-11-30-onconsole-login-probe.md` and
   `-onconsole-login-research.md`.
+
+### B.1 Mobile capture — making the iPhone path work
+
+The desktop bookmarklet works end-to-end. iOS Safari refuses the bookmarklet and there is no
+reliable workaround, so a phone-only owner has no capture method today. Research (2026-11-30)
+evaluated the options; ranked best-first:
+
+1. **iOS Shortcut (recommended iPhone path).** Apple's own *Shortcuts* app has a sanctioned
+   "Run JavaScript on Webpage" action that runs from Safari's share sheet on `music.apple.com`.
+   It can read `document.cookie`, return the `media-user-token`, and POST it to the console's
+   `:19210/seed` endpoint. Yields the **identical cookie token already proven end-to-end** — no
+   developer token, no HTTPS, no gray area (Shortcuts JS-on-webpage is an Apple feature). Cost: a
+   one-time shortcut install (import link or build steps) and a per-site permission prompt. This is
+   the clean fix for the iPhone majority.
+2. **Desktop/Android browser + QR code (ship now, zero cost).** The desktop bookmarklet is the
+   verified route. Add a QR code to the setup page (and consider one in a toast/on-screen) so the
+   owner reaches `http://<ps5-ip>:19210/` without typing an IP, then runs the bookmarklet on a
+   computer. Document "use a computer for setup" as the baseline. No code risk.
+3. **MusicKit `authorize()` embed (experiment, gated on one test).** A single "Sign in with Apple
+   Music" button on our own page, Apple's own login popup, token handed to JS — the best UX *if it
+   works*. Secure-context is **not** a blocker (the live `musickit.js` has no `isSecureContext`
+   check; `authorize()` is just `window.open` of an HTTPS popup). The blocker is the **developer
+   token**: without a $99 Apple Developer account we'd reuse `music.apple.com`'s web-player JWT,
+   which Apple **origin-locks** (`root_https_origin:["apple.com"]`, added 2022 specifically to stop
+   reuse) and whose ToS says "any other method may be blocked at any time." Whether `authorize()`
+   accepts that token from our `http://<lan-ip>` origin is **unverified and expected to be
+   refused**. Decision gate: one desktop test loading our page over the LAN IP with the fetched
+   web-player token — if the popup completes, promote to the universal path; if refused, drop it.
+   The console can fetch the JWT server-side (two plain HTTPS GETs, no CORS) if we pursue it.
+4. **ProsperoWeb cookie-jar read (fallback, no phone).** Owner signs in inside the on-console
+   homebrew browser; the payload reads `cookie.jar.db` directly. Needs an extra install and an
+   Apple ID + 2FA typed on a controller. Kept as the no-phone fallback.
+5. **Self-signed HTTPS for the bookmarklet — rejected.** HTTPS on the console does nothing for the
+   iOS bookmarklet block and only adds certificate warnings.
+
+**Recommended sequence:** ship the QR + documented desktop path now (2); add the iOS Shortcut as
+the iPhone fix (1); treat the MusicKit embed as an experiment gated on one desktop test (3).
+Research detail and sources: `run-logs/am-probe/` (mobile-capture brief, 2026-11-30).
