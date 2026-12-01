@@ -598,8 +598,8 @@ stage_overlay(const char *sb) {
     vlog("stage: no %s (owner has not captured a token yet); refusing to stage",
          SEED_PATH);
     g_stage_blocked = 1;
-    notify("ps5apple: open http://<ps5-ip>:%d/ on your phone to set up.",
-           HTTP_PORT);
+    notify("ps5apple: no token yet. Finish setup on the TV sign-in screen, "
+           "or from a phone at http://<ps5-ip>:%d/.", HTTP_PORT);
     return;
   }
 
@@ -652,7 +652,7 @@ stage_overlay(const char *sb) {
   if (sp_load_seed(SEED_PATH, mut, storefront, userid, captured_at) != 0) {
     memset(mut, 0, sizeof mut);
     vlog("stage: sp_load_seed failed (seed.json malformed?)");
-    notify("ps5apple: token file unreadable - re-run phone setup.");
+    notify("ps5apple: token file unreadable - re-run setup.");
     return;
   }
   char uuid[37];
@@ -2310,8 +2310,9 @@ main(void) {
     vlog("overlay already staged");
     notify("ps5apple ready (patched). Open Apple Music and sign in.");
   } else if (!has_seed) {
-    vlog("overlay not staged; no seed yet (awaiting phone setup)");
-    /* URL toast is posted below once we know our LAN IP */
+    vlog("overlay not staged; no seed yet (awaiting setup)");
+    /* The "open Apple Music" call to action is posted below, after the setup
+     * server is up, so it is the last (lingering) toast a new user sees. */
   } else {
     vlog("overlay not staged; seed present; will stage on next launch");
     notify("ps5apple ready. Open Apple Music to apply the patch.");
@@ -2334,8 +2335,8 @@ main(void) {
    * bind, the watcher still runs; the owner just can't re-seed from a phone
    * until the port is free. */
   if (http_server_start(HTTP_PORT, DATA_DIR, on_seed_captured) != 0) {
-    vlog("http_server_start failed; phone setup disabled");
-    notify("ps5apple: setup port %d busy. Phone capture disabled.", HTTP_PORT);
+    vlog("http_server_start failed; remote setup disabled");
+    notify("ps5apple: setup port %d busy. Remote setup unavailable.", HTTP_PORT);
   } else {
     char nonce[7];
     http_server_get_nonce(nonce);
@@ -2344,16 +2345,24 @@ main(void) {
       snprintf(g_lan_ip, sizeof g_lan_ip, "%s", ip);  /* for the wizard URL */
       vlog("http server: http://%s:%d/#code=%s", ip, HTTP_PORT, nonce);
       if (!has_seed) {
-        notify("ps5apple setup: open http://%s:%d/#code=%s on your phone.",
-               ip, HTTP_PORT, nonce);
+        notify("ps5apple: prefer a phone or computer? Open "
+               "http://%s:%d/ (code %s).", ip, HTTP_PORT, nonce);
       }
     } else {
       vlog("http server: port %d (LAN IP unknown); code=%s", HTTP_PORT, nonce);
       if (!has_seed) {
-        notify("ps5apple setup: open http://<ps5-ip>:%d/ on your phone. Code: %s",
-               HTTP_PORT, nonce);
+        notify("ps5apple: prefer a phone or computer? Open "
+               "http://<ps5-ip>:%d/ (code %s).", HTTP_PORT, nonce);
       }
     }
+  }
+
+  /* First-run call to action, posted LAST so it is the toast that stays on
+   * screen: a new user must open Apple Music to begin. The watcher then opens
+   * the on-TV sign-in wizard by itself; no phone is required. */
+  if (!staged && !has_seed) {
+    notify("ps5apple ready. Open Apple Music to start setup "
+           "(sign in on your TV).");
   }
 
   /* resident: this never returns */
