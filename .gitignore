@@ -45,3 +45,12 @@ secrets/
 *.key
 .env
 .env.*
+
+# The on-console seed file (holds the owner's MUT) is written at
+# /data/ps5apple/seed.json on the console and must never be in the repo;
+# match it by name in case a stray copy ever lands here.
+seed.json
+seed.json.tmp
+# Harvested stock originals -- proprietary app files pulled from app0.
+originals/
+real_upper/

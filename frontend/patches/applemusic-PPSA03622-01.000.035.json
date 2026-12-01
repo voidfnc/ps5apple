@@ -3,13 +3,12 @@
   "title_id": "PPSA03622",
   "app_version": "01.000.035",
   "req_fw": "12.00.00.43",
-  "note": "Edits that let the app sign in and recognise an ACTIVE PAID subscription while the console is signed out of PlayStation Network, using the owner's own Apple ID and own subscription. No Apple code is redistributed: 'anchor' values are short minified signatures used only to locate each edit in a dump the owner supplies. The build tool is tools/build_patch.py.",
+  "note": "Edits that let the app sign in and recognise an ACTIVE PAID subscription while the console is signed out of PlayStation Network, using the owner's own Apple ID and own subscription. No Apple code is redistributed: 'anchor' values are short minified signatures used only to locate each edit in a dump the owner supplies. The patch is applied ON-CONSOLE by payload/src/seed_patch.c (reference implementation: tools/build_patch.py; the two are byte-identical).",
   "targets": {
     "app/launcher.js": {
       "original_sha256": "bcc6c3efe9ac5e983a2f6b93774860243064ad8939fc5fac99c484ed4911cf60",
       "original_size_bytes": 1268865,
-      "flip_only_sha256": "96100ac444dbaed5f8ac0d115419ab7627cb475d5d61110899875d6440101471",
-      "final_sha256": "GENERATED-per-build (depends on the owner's media-user-token); printed by build_patch.py and set in payload/src/ps5apple.c",
+      "patched_sha256": "per-owner; the patched launcher.js carries the owner's media-user-token and a per-seed UUID, so its SHA-256 varies. Post-mount integrity is a single content-invariant byte: the first-party-auth flip at offset 17530 (0x31 -> 0x30).",
       "edits": [
         {
           "id": "force-first-party-auth",

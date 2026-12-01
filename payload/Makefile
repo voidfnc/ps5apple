@@ -17,14 +17,16 @@ endif
 
 ELF         := ps5apple.elf
 UNMOUNT_ELF := amunmount.elf
-SRCS        := src/ps5apple.c src/sha256.c
+SRCS        := src/ps5apple.c src/sha256.c \
+               src/http_server.c src/setup_html.c src/success_html.c \
+               src/seed_patch.c
 
 CFLAGS := -Wall -Wextra -O2 -g
 LDLIBS := -lpthread -lSceSystemService -lSceUserService
 
 all: $(ELF) $(UNMOUNT_ELF)
 
-$(ELF): $(SRCS) src/sha256.h
+$(ELF): $(SRCS) src/sha256.h src/http_server.h src/seed_patch.h
 	$(CC) $(CFLAGS) -o $@ $(SRCS) $(LDLIBS)
 
 $(UNMOUNT_ELF): src/amunmount.c

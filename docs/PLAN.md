@@ -537,32 +537,88 @@ APIs are header-less in the SDK (declared by hand in the source) and linked via
   active — sign in". **Knobs.** Default on (`AUTO_RESTART 1`); kill-switch file
   `/data/ps5apple/no_autorestart` restores the manual flow with no rebuild.
 
-### B. Universal, download-and-go release (no per-user token baking)
+### B. Universal, download-and-go release — phone-first self-seed (LOCKED 2026-12-01)
 
-Goal: a first-time user who does not want to build anything downloads one prebuilt `.elf` from a
-GitHub Release, loads it in Payload Manager, opens Apple Music, and signs in with **their own** Apple
-ID — no `media-user-token`, no build step.
+> **STATUS — DESIGN LOCKED, IMPLEMENTATION IN PROGRESS.** Live-sign-in proved unachievable
+> (attestation wall; details in `run-logs/am-probe/`). We pivoted to **owner-supplied, on-console
+> captured** token: owner signs into `music.apple.com` on their **phone**, taps a bookmarklet, the
+> PS5 receives the token on a LAN HTTP endpoint and self-seeds. All on-console, no PC build, no
+> pre-baked token.
 
-- **The patch already separates into two layers.** (1) `force-first-party-auth` — a single
-  length-neutral byte flip that makes the app use Apple's **own in-app sign-in** instead of the PSN
-  link dialog; carries **no secret**. (2) `account-seed` — bakes the owner's `media-user-token` so the
-  app is pre-signed-in; this is the *only* per-user, secret-bearing edit. A universal release is the
-  **flip-only** build (flip + the `Metrics.js` null-guard), where each user signs in live.
-- **Two engineering changes.** (1) **Patch on-console instead of shipping patched files.** Today the
-  payload overlays pre-built `launcher.js`/`Metrics.js` from `real_upper/app/`. A universal build
-  cannot ship those (modified Apple code, and it would still be per-user). Instead the payload reads
-  the user's **own** installed `launcher.js` from the live `app0`, applies the flip + guard
-  on-console (gated on the known original hash, refusing unknown builds), and overlays the result —
-  ships zero Apple code, bakes zero secrets, one ELF for everyone on app `01.000.035`. (2) **Release
-  packaging:** build the flip-only ELF, attach to a GitHub Release, write a minimal Payload-Manager
-  install doc.
-- **The make-or-break unknown (needs on-console validation).** Whether Apple's in-app sign-in on the
-  flip-only build actually completes **and persists** on a PSN-signed-out console — and whether it
-  presents a scan-to-sign-in (QR / "sign in on another device") flow or an on-screen Apple ID +
-  password + 2FA prompt. The `account-seed` (token) build is the proven path; the live-sign-in path is
-  plausible and is the right target for public release, but is unverified. First step of B is this
-  test; if live sign-in does not persist, fall back options include the documented auth-robustness
-  edits. The token build remains a local power-user option and is **never** published (it would leak a
-  credential).
-- **Version lock.** Offsets are specific to app `01.000.035`; a store update re-anchors them. The
-  on-console hash gate already refuses anything else.
+**Goal.** A first-time user downloads **one** prebuilt `ps5apple.elf` from a GitHub Release, loads
+it in Payload Manager, opens the setup URL on their phone, signs into Apple Music with their own
+Apple ID, taps a bookmarklet, launches Apple Music on the PS5. Signed in. Done.
+
+**Three pivots from the initial design (user-approved 2026-12-01):**
+1. **Phone-first, not ProsperoWeb-first.** The user's phone is a capable browser with keyboard,
+   Apple ID autofill and 2FA push notifications. ProsperoWeb installation is dropped as a prereq
+   — the user's own phone is the capture device. ProsperoWeb stays as an optional fallback for
+   users without a phone.
+2. **HTML form submit, not fetch.** The bookmarklet builds a hidden `<form method="POST">` and
+   submits it, navigating the phone to the PS5 success page. Top-level navigation sidesteps
+   mixed-content blocking and CORS entirely — classic web mechanic that works in every browser.
+3. **One combined ELF.** The HTTP capture server is folded into the resident watcher (`ps5apple.elf`).
+   One ELF to load, one setup URL, one on-screen dashboard.
+
+**Why this is release-grade for the community.** No ProsperoWeb install, no FTP, no TV typing, no
+PC build step, no silent failure modes (form submit either navigates successfully or fails
+loudly). Eight steps from "downloaded the ELF" to "playing music."
+
+**First-time user flow (eight steps).**
+1. Install Apple Music `01.000.035` (prereq — see §10; `fetchpkg-gui` is the recommended tool).
+2. Download **one** `ps5apple.elf` from the GitHub Release; load via Payload Manager.
+3. PS5 toast: `Setup: open http://192.168.x.y:19210/ on your phone — code X7K2`.
+4. Phone: open the URL, enter the code on the page, save the bookmarklet to Safari/Chrome bookmarks.
+5. Phone: sign into `music.apple.com` with Apple ID + 2FA (keyboard, biometric autofill, push 2FA
+   on the same device — the easiest step).
+6. Phone: tap the saved bookmarklet.
+7. Phone navigates to the PS5 success page; PS5 toast: `token imported`.
+8. Launch Apple Music on the PS5 → stages → auto-restarts → signed in.
+
+Re-seed every ~180 days (or when the token expires): repeat steps 3–7.
+
+**Engineering changes from the current (per-user prebuilt-overlay) build:**
+
+1. **On-console patch instead of shipping patched files.** The payload reads the user's own
+   installed `launcher.js` and `Metrics.js` from the live `app0`, patches them in C against the
+   seed read from `/data/ps5apple/seed.json`, and writes the result to the overlay staging tree.
+   Zero Apple code shipped, zero secrets in the ELF.
+2. **New C module `payload/src/seed_patch.c`** — faithful port of `tools/build_patch.py`:
+   anchor-based find/replace for `supportsFirstPartyAuth` flip, seed block injection,
+   `isSubscribed` gate, and the `Metrics.js` null-guard. Gated on the known-good original hash;
+   refuses an unknown build. Deterministic UUID from `sha256(mut)` so a re-stage of the same seed
+   produces an identical patched launcher.
+3. **New HTTP server module `payload/src/http_server.c`** — LAN-bound (`0.0.0.0:19210`), serves
+   the setup page and `/success` page, handles `POST /seed` (form-encoded, CSRF-protected by a
+   6-char nonce generated at startup and shown in the setup toast). `GET /status` reports seeded
+   state and expiry (never the token). `DELETE /seed` lets the owner start over.
+4. **Watcher changes in `ps5apple.c`.** The compile-time `PATCHED_SHA256` constant is dropped —
+   every user's patched `launcher.js` is now content-variable (unique token, unique UUID), so a
+   fixed SHA gate is architecturally wrong. The existing single-byte `sandbox_shows_patch()`
+   check at `PATCH_OFF` is content-invariant (every seeded build flips the same byte) and takes
+   over as the post-mount verification. Auto-restart marker is re-keyed on `sha256(mut)[0..16]`
+   so a re-seed re-arms exactly once.
+
+**Security.**
+- The HTTP server is LAN-bound by design (phones live on the LAN, not on loopback). A 6-char
+  nonce generated at startup from `/dev/urandom` protects `POST /seed` and `DELETE /seed` from
+  other LAN devices. Threat model is accidental cross-device POSTs on a home LAN; a determined
+  attacker on the same LAN with the nonce value could inject their own token, which would just
+  give the user someone else's Apple Music. No credential loss.
+- `/data/ps5apple/seed.json` is mode 0600. The MUT is never logged, never toasted, never
+  committed. The HTTP server and watcher log only metadata (sizes, hashes, outcomes).
+- Nothing leaves the PS5. All token motion is phone → PS5 LAN → `/data`.
+
+**Version lock.** Offsets are specific to app `01.000.035`; a store update re-anchors them. The
+on-console hash gate already refuses anything else.
+
+**Historical research (kept for context):**
+- The attested native sign-in path is walled by FairPlay/anisette/Mescal attestation on
+  non-Apple silicon; a live on-console probe (2026-11-30) confirmed this behaviorally.
+- The `music.apple.com` web/MusicKit login mints the same `media-user-token` with ZERO device
+  attestation — just Apple ID + password + 2FA. This is the token the phone-first flow captures.
+- Static RE revealed the stock app accepts a token via a Mescal-free `accountControl` luna
+  bridge; driving that bridge directly (instead of patching launcher.js) is a potential future
+  "no-patch" injection, kept as a research direction for v2.
+- Details in `run-logs/am-probe/progress-2026-11-30-onconsole-login-probe.md` and
+  `-onconsole-login-research.md`.

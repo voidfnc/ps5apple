@@ -1,32 +1,51 @@
 # payload/
 
-The resident watcher ELF that delivers the patched frontend on the console. It contains no Apple
-code; the design derives from spotless (GPL-3.0).
+The resident watcher ELF that delivers the patched frontend on the console. Contains the HTTP
+capture server (phone-first token setup), the on-console seed-driven patch generator, and the
+`nullfs` overlay/mount machinery. Ships no Apple code; design derives from spotless (GPL-3.0).
 
-## What it does
+## Source layout
 
-1. Watches for the Apple Music title (`PPSA03622`) launching (a `kqueue` `NOTE_EXEC` watch on
-   SceSysCore, so it wins the race with the app's first read of `launcher.js`), with a poll loop as
-   a backup detector.
-2. When the overlay is already staged, `nullfs`-mounts the patched copy of the app's `app0` tree over
-   the read-only sandbox mount `/mnt/sandbox/PPSA03622_000/app0`, and verifies the patched byte reads
-   back through the sandbox view.
-3. Unmounts when the app exits — on the app's `NOTE_EXIT` (which fires at the app's kill, before
-   SceShellCore's `ProcessTerm`), so the overlay is always gone before the system tears the sandbox
-   down.
-4. On the **first run** (the launch that stages the overlay, which is itself unpatched), closes the
-   app via `sceLncUtilKillApp` and relaunches it via `sceSystemServiceLaunchApp` with a launch
-   context carrying the foreground user (`sceUserServiceGetForegroundUser`), so the user never has to
-   close and reopen by hand. The relaunch is picked up by the normal launch path in step 1 and
-   mounted like any other launch.
-5. Posts PS5 system toasts at each stage (ready / setting-up / restarting / patch-active / errors,
-   plus a manual close-and-reopen prompt as the fallback) via `sceKernelSendNotificationRequest`.
+- `src/ps5apple.c` — watcher main: launch detection, overlay mount/unmount, staging, auto-restart.
+- `src/http_server.{c,h}` — LAN-bound HTTP capture server (`0.0.0.0:19210`) that serves the
+  phone setup page and receives the owner's `media-user-token` via a top-level form submit.
+- `src/setup_html.c`, `src/success_html.c` — embedded setup / success pages, templated with the
+  PS5 host and the per-boot nonce at request time.
+- `src/seed_patch.{c,h}` — C port of `tools/build_patch.py`: faithful anchor-based find/replace
+  for the four `launcher.js` / `Metrics.js` edits, driven by `seed.json`. Byte-identical to the
+  Python reference (verified in `tests/test_seed_patch.c`).
+- `src/sha256.{c,h}` — self-contained SHA-256 (no external crypto library).
+- `src/amunmount.c` — emergency unmount helper (a separate tiny ELF), for clearing a mount if
+  the main watcher ever dies holding one.
 
-The overlay is staged once (the app's `app0` must be populated, i.e. the app has run at least once).
-Staging **gates on the installed `launcher.js` hash** — it refuses to touch a build whose SHA-256 is
-not the expected original, so an app update cannot be silently mis-patched. Staging copies the stock
-`app0`, then overwrites `app/launcher.js` and `app/Metrics.js` from the patch sources under
-`/data/ps5apple/real_upper/app/`, so both edits survive a re-stage.
+## What the watcher does
+
+1. On startup, binds the HTTP capture server to `0.0.0.0:19210`, generates a 6-character nonce
+   from `/dev/urandom`, discovers the LAN IP, and posts a top-right toast with the setup URL.
+2. Watches for the Apple Music title (`PPSA03622`) launching (`kqueue` `NOTE_EXEC` on
+   SceSysCore, so it wins the race with the app's first read of `launcher.js`), with a poll loop
+   as backup.
+3. On first launch, if `/data/ps5apple/seed.json` exists: harvests the stock `launcher.js` and
+   `Metrics.js` to `/data/ps5apple/originals/`, then regenerates the patched files in C via
+   `seed_patch` and copies the stock `app0` tree plus the regenerated files into
+   `/data/ps5apple/app0_overlay/`.
+4. On every launch where the overlay is staged, `nullfs`-mounts
+   `/data/ps5apple/app0_overlay/` over `/mnt/sandbox/PPSA03622_000/app0`, and verifies the
+   patched flip-byte reads back through the sandbox view.
+5. Unmounts on the app's `NOTE_EXIT` (which fires before SceShellCore's `ProcessTerm`), so the
+   overlay is always gone before the system tears the sandbox down.
+6. **First-run auto-restart.** The launch that stages the overlay is itself unpatched (the app
+   already read stock `launcher.js` before staging finished). The watcher then closes it via
+   `sceLncUtilKillApp` and relaunches it via `sceSystemServiceLaunchApp` with a launch context
+   carrying the foreground user, so the first-time user never has to close and reopen by hand.
+7. Posts PS5 system toasts at each stage: setup URL, token imported, staging, patch active,
+   errors, and a manual close-and-reopen prompt as fallback.
+
+Staging **gates on the installed `launcher.js` hash** (`SP_LAUNCHER_ORIG_SHA`) — it refuses to
+touch a build whose SHA-256 is not the expected original, so an app update cannot be silently
+mis-patched. The post-mount check is a single content-invariant byte (the first-party-auth
+flip at `PATCH_OFF`): because every seeded build flips the same byte regardless of which
+token or user, a compile-time full-file hash would be architecturally wrong.
 
 ### Safety (why it can't crash the console)
 
@@ -55,14 +74,11 @@ whole system). The watcher is written so a mount is never left behind:
 
 ## Per-build values
 
-`src/ps5apple.c` pins the target build. The defaults are the minimal first-party-flip build. For the
-full offline-subscription build, run `tools/build_patch.py`, then set the `PATCHED_SHA256` and
-`LAUNCHER_SIZE` it prints:
-
-```
-#define PATCHED_SHA256 "<from build_patch.py>"
-#define LAUNCHER_SIZE  <from build_patch.py>LL
-```
+None. The watcher is universal across users on app `01.000.035`: the owner's token is captured
+on-console at runtime (never baked into the ELF), the patch is regenerated per-seed in C, and
+the post-mount check is content-invariant. An app update to a different frontend version
+re-anchors the offsets; `SP_LAUNCHER_ORIG_SHA` in `seed_patch.c` gates this and refuses
+anything else.
 
 ## Build
 
@@ -73,5 +89,23 @@ cd payload
 make
 ```
 
-Produces `ps5apple.elf` (git-ignored). Send it with your ELF loader after staging the patched
-`out/launcher.js` and `out/Metrics.js` as the overlay's patch sources.
+Produces `ps5apple.elf` (the resident watcher + HTTP capture server) and `amunmount.elf` (the
+emergency unmount helper), both git-ignored. Send `ps5apple.elf` with your ELF loader; the
+first-run flow (phone setup + launch) is described in the top-level
+[README](../README.md#install-and-use-eight-steps-phone-first).
+
+## Host regression test (optional, for developers)
+
+Verifies that the on-console C port of `tools/build_patch.py` stays byte-identical to the
+Python reference, with ASan + UBSan on top:
+
+```
+cc -std=gnu11 -O2 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+   -DSP_TESTING -Isrc \
+   -o /tmp/test_seed_patch \
+   tests/test_seed_patch.c src/seed_patch.c src/sha256.c
+/tmp/test_seed_patch       # should print "all 161 checks passed"
+```
+
+Cross-check against the Python reference on your own dump (never committed): see the top
+comment in `tests/test_seed_patch.c`.

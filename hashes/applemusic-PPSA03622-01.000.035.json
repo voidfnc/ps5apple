@@ -3,16 +3,16 @@
   "title_id": "PPSA03622",
   "app_version": "01.000.035",
   "req_fw": "12.00.00.43",
-  "note": "Known-good SHA-256 hashes for the supported Apple Music (PS5) build. The payload refuses to touch a frontend it does not recognise. Dump these from your own console; the files themselves are never committed (see .gitignore).",
+  "note": "Known-good SHA-256 hashes for the supported Apple Music (PS5) build. The payload refuses to touch a frontend it does not recognise. Dump these from your own console; the files themselves are never committed (see .gitignore). After the phone-first rewrite the patched launcher.js is CONTENT-VARIABLE (every seeded build has a unique UUID and the owner's media-user-token baked in), so only the ORIGINAL hash is pinned here; post-mount integrity is a single content-invariant byte (the first-party-auth flip at offset 17530, 0x31 -> 0x30).",
   "files": {
     "app/launcher.js": {
       "original": { "size": 1268865, "sha256": "bcc6c3efe9ac5e983a2f6b93774860243064ad8939fc5fac99c484ed4911cf60" },
-      "flip_only": { "size": 1268865, "sha256": "96100ac444dbaed5f8ac0d115419ab7627cb475d5d61110899875d6440101471",
-        "note": "first-party flip only; the full seeded build's hash is per-owner (depends on the media-user-token) and is printed by tools/build_patch.py" }
+      "patched":  { "note": "per-owner; the full patched launcher.js is regenerated on-console from the owner's seed.json and carries their media-user-token. There is no fixed SHA to pin." }
     },
     "app/Metrics.js": {
       "original": { "size": 13380, "sha256": "3773f7c99cd5646d316b2e7659c8f39274884fa0c81ad79f95a7083d1ce6b97d" },
-      "patched":  { "size": 13381, "sha256": "029f5dd0d9ef5ed86ed0ac35cc43d557ec70c32c92c124f48c19eb205a19f6de" }
+      "patched":  { "size": 13381, "sha256": "029f5dd0d9ef5ed86ed0ac35cc43d557ec70c32c92c124f48c19eb205a19f6de",
+        "note": "Metrics.js carries only the null-guard (no owner data), so its patched SHA is universal across users." }
     }
   }
 }

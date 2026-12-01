@@ -54,13 +54,19 @@
 
 #include <sys/event.h>
 #include <sys/mount.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/sysctl.h>
 #include <sys/types.h>
 #include <sys/uio.h>
 
+#include <arpa/inet.h>
+#include <netinet/in.h>
+
 #include "sha256.h"
+#include "http_server.h"
+#include "seed_patch.h"
 
 /* ---- configuration ---------------------------------------------------- */
 
@@ -70,19 +76,22 @@
 #define DATA_DIR       "/data/ps5apple"
 #define LOG_PATH       DATA_DIR "/watcher.log"
 #define OVERLAY        DATA_DIR "/app0_overlay"
-#define PATCH_SRC      DATA_DIR "/real_upper/app/launcher.js"
-#define PATCH_SRC_METRICS DATA_DIR "/real_upper/app/Metrics.js"
+#define ORIG_DIR       DATA_DIR "/originals"
+#define ORIG_LAUNCHER  ORIG_DIR "/launcher.js"
+#define ORIG_METRICS   ORIG_DIR "/Metrics.js"
+#define SEED_PATH      DATA_DIR "/seed.json"
+#define SEED_TMP       DATA_DIR "/seed.json.tmp"
 #define STAGE_MARKER   OVERLAY "/.staged"
 
+#define HTTP_PORT      19210
+
 #define ORIG_SHA256    "bcc6c3efe9ac5e983a2f6b93774860243064ad8939fc5fac99c484ed4911cf60"
-#define PATCHED_SHA256 "96100ac444dbaed5f8ac0d115419ab7627cb475d5d61110899875d6440101471"
-#define LAUNCHER_SIZE  1268865LL
 #define PATCH_OFF      17530L
 #define PATCH_BYTE     0x30
 /* Metrics.js carries a one-token null-guard that fixes a boot-time TypeError.
  * It is a separate lazy-loaded chunk, so a re-stage (which copies the stock
- * app0 tree) must re-apply it or the app crashes on launch. PATCH_SRC_METRICS
- * is optional: if absent, staging proceeds and logs a warning. */
+ * app0 tree) must re-apply it or the app crashes on launch.
+ * METRICS_SIZE is the PATCHED size (orig 13380 + 1 for the null-guard). */
 #define METRICS_SIZE   13381LL
 
 #define POLL_MS        500      /* poll loop cadence */
@@ -90,8 +99,9 @@
 
 /* Hands-off first run: once the first launch has staged the overlay, close
  * Apple Music and relaunch it so it comes up patched (see the auto-restart
- * section). At most one auto-restart per (install, build): the marker holds
- * PATCHED_SHA256, so a new build re-arms once. The watcher never deletes it. */
+ * section). At most one auto-restart per (install, seed): the marker holds
+ * the first 16 hex of sha256(mut), so a NEW SEED re-arms once. The watcher
+ * never deletes it. */
 #define AUTO_RESTART                  1      /* 0 = old manual close+reopen flow */
 #define AUTO_RESTART_SIGKILL_FALLBACK 0      /* 1 = SIGKILL eboot if LNC kill fails */
 #define AUTORESTART_MARKER  DATA_DIR "/autorestart.done"
@@ -450,7 +460,19 @@ overlay_complete(void) {
   if (stat(STAGE_MARKER, &st) != 0) {
     return 0;
   }
-  return file_size(OVERLAY "/app/launcher.js") == LAUNCHER_SIZE;
+  /* The patched launcher.js carries OUR flip byte at PATCH_OFF: this is the
+   * content-invariant check that all seeded builds share, no matter the user's
+   * token or UUID. (The pre-seed design pinned PATCHED_SHA256 compile-time,
+   * which is incompatible with per-seed launcher.js content.) */
+  int fd = open(OVERLAY "/app/launcher.js", O_RDONLY);
+  if (fd < 0) {
+    return 0;
+  }
+  unsigned char b = 0;
+  int ok = (lseek(fd, PATCH_OFF, SEEK_SET) == (off_t)PATCH_OFF &&
+            read(fd, &b, 1) == 1 && b == PATCH_BYTE);
+  close(fd);
+  return ok;
 }
 
 /* read the single patched byte through the sandbox view; 1 if == PATCH_BYTE */
@@ -471,30 +493,87 @@ sandbox_shows_patch(const char *sb) {
   return ok;
 }
 
-/* one-shot, idempotent staging; needs the app running so app0 is populated */
+/* ---- small I/O helpers used by seed-driven staging -------------------- */
+
+static int
+read_whole_file(const char *path, uint8_t **out, size_t *out_sz) {
+  int fd = open(path, O_RDONLY);
+  if (fd < 0) return -1;
+  struct stat st;
+  if (fstat(fd, &st) != 0) { close(fd); return -1; }
+  if (st.st_size <= 0 || (unsigned long long)st.st_size > (16ULL << 20)) {
+    close(fd);
+    return -1;
+  }
+  size_t sz = (size_t)st.st_size;
+  uint8_t *buf = (uint8_t *)malloc(sz);
+  if (!buf) { close(fd); return -1; }
+  size_t off = 0;
+  while (off < sz) {
+    ssize_t r = read(fd, buf + off, sz - off);
+    if (r <= 0) { close(fd); free(buf); return -1; }
+    off += (size_t)r;
+  }
+  close(fd);
+  *out = buf;
+  *out_sz = sz;
+  return 0;
+}
+
+static int
+write_whole_file_atomic(const char *path, const uint8_t *buf, size_t sz) {
+  char tmp[1200];
+  int n = snprintf(tmp, sizeof tmp, "%s.tmp", path);
+  if (n < 0 || n >= (int)sizeof tmp) return -1;
+  int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+  if (fd < 0) return -1;
+  size_t off = 0;
+  while (off < sz) {
+    ssize_t w = write(fd, buf + off, sz - off);
+    if (w <= 0) { close(fd); unlink(tmp); return -1; }
+    off += (size_t)w;
+  }
+  if (fsync(fd) != 0) { close(fd); unlink(tmp); return -1; }
+  close(fd);
+  if (rename(tmp, path) != 0) { unlink(tmp); return -1; }
+  return 0;
+}
+
+/* one-shot, idempotent staging; needs the app running so app0 is populated.
+ *
+ * Seed-driven flow (post-pivot): the owner captures their media-user-token via
+ * the HTTP server on the resident watcher (phone-first flow); that writes
+ * SEED_PATH. Staging then regenerates launcher.js and Metrics.js IN C on the
+ * console from the seed + harvested originals, with no Apple code shipped and
+ * no per-user content in the ELF. */
 static void
 stage_overlay(const char *sb) {
   char srcroot[1152];
   char srclauncher[1216];
+  char srcmetrics[1216];
   char dstlauncher[1216];
+  char dstmetrics[1216];
   char hex[65];
   unsigned long nfiles = 0;
   unsigned long long nbytes = 0;
 
   snprintf(srcroot, sizeof srcroot, "%s/app0", sb);
   snprintf(srclauncher, sizeof srclauncher, "%s/app0/app/launcher.js", sb);
+  snprintf(srcmetrics, sizeof srcmetrics, "%s/app0/app/Metrics.js", sb);
   snprintf(dstlauncher, sizeof dstlauncher, "%s/app/launcher.js", OVERLAY);
+  snprintf(dstmetrics, sizeof dstmetrics, "%s/app/Metrics.js", OVERLAY);
 
-  /* need our patch source present before spending ~65 MB on the copy */
-  if (access(PATCH_SRC, R_OK) != 0) {
-    vlog("stage: patch source %s not readable (errno=%d); refusing to stage",
-         PATCH_SRC, errno);
+  /* need an owner-captured token before spending ~65 MB on the copy */
+  if (access(SEED_PATH, R_OK) != 0) {
+    vlog("stage: no %s (owner has not captured a token yet); refusing to stage",
+         SEED_PATH);
     g_stage_blocked = 1;
-    notify("ps5apple: patch files missing - setup cannot continue.");
+    notify("ps5apple: open http://<ps5-ip>:%d/ on your phone to set up.",
+           HTTP_PORT);
     return;
   }
 
-  /* GATE: the installed launcher.js must be the version we patched against */
+  /* GATE: the installed launcher.js must be the version we patch against */
   if (amp_sha256_file(srclauncher, hex) != 0) {
     vlog("stage: cannot hash %s (errno=%d); will retry", srclauncher, errno);
     return;
@@ -507,58 +586,132 @@ stage_overlay(const char *sb) {
     return;
   }
 
+  /* Harvest the stock originals once. A later re-stage (e.g. after a re-seed)
+   * can then run from these known buffers. */
+  mkdirs(ORIG_DIR);
+  if (access(ORIG_LAUNCHER, R_OK) != 0) {
+    if (copy_file(srclauncher, ORIG_LAUNCHER) < 0) {
+      vlog("stage: failed to harvest %s -> %s (errno=%d)",
+           srclauncher, ORIG_LAUNCHER, errno);
+      return;
+    }
+    vlog("stage: harvested original launcher.js");
+  }
+  if (access(ORIG_METRICS, R_OK) != 0) {
+    if (copy_file(srcmetrics, ORIG_METRICS) < 0) {
+      vlog("stage: failed to harvest %s -> %s (errno=%d)",
+           srcmetrics, ORIG_METRICS, errno);
+      return;
+    }
+    vlog("stage: harvested original Metrics.js");
+  }
+
+  /* Load the seed. These buffers hold the mut; wiped before every early return. */
+  char mut[SP_MUT_MAX + 1];
+  char storefront[SP_STOREFRONT_MAX + 1];
+  char userid[SP_USERID_MAX + 1];
+  char captured_at[SP_CAPTURED_AT_MAX + 1];
+  if (sp_load_seed(SEED_PATH, mut, storefront, userid, captured_at) != 0) {
+    memset(mut, 0, sizeof mut);
+    vlog("stage: sp_load_seed failed (seed.json malformed?)");
+    notify("ps5apple: token file unreadable - re-run phone setup.");
+    return;
+  }
+  char uuid[37];
+  if (sp_make_uuid(mut, uuid) != 0) {
+    memset(mut, 0, sizeof mut);
+    vlog("stage: sp_make_uuid failed");
+    return;
+  }
+
   /* Drop any prior marker FIRST so overlay_complete() reads false for the whole
-   * copy -- stock and patched launcher.js are the same size, so without this a
-   * launch mid-copy could see "complete" and mount a half-staged tree. */
+   * copy. A launch mid-copy must never see "complete" and mount a half-staged tree. */
   unlink(STAGE_MARKER);
 
   vlog("staging start (copying app0 -> overlay, slow ~65 MB)");
   mkdirs(OVERLAY);
   if (copy_tree(srcroot, OVERLAY, &nfiles, &nbytes) != 0) {
+    memset(mut, 0, sizeof mut);
     vlog("staging: copy_tree reported errors after %lu files / %llu bytes; "
          "overlay left incomplete, will retry", nfiles, nbytes);
     return;
   }
   vlog("staged %lu files / %llu bytes", nfiles, nbytes);
 
-  if (copy_file(PATCH_SRC, dstlauncher) < 0) {
-    vlog("staging: failed to overwrite overlay launcher.js from %s", PATCH_SRC);
+  /* Regenerate launcher.js from the harvested original + seed, write to overlay. */
+  uint8_t *orig_buf = NULL;
+  size_t orig_sz = 0;
+  if (read_whole_file(ORIG_LAUNCHER, &orig_buf, &orig_sz) != 0) {
+    memset(mut, 0, sizeof mut);
+    vlog("staging: failed to read %s", ORIG_LAUNCHER);
     return;
   }
-  if (amp_sha256_file(dstlauncher, hex) != 0 ||
-      strcmp(hex, PATCHED_SHA256) != 0) {
-    vlog("staging: patched launcher.js verify FAILED (sha256=%s)", hex);
+  uint8_t *patched = NULL;
+  size_t patched_sz = 0;
+  int rc = sp_build_launcher(orig_buf, orig_sz, mut, uuid,
+                             storefront[0] ? storefront : NULL,
+                             userid[0] ? userid : NULL,
+                             &patched, &patched_sz);
+  free(orig_buf);
+  memset(mut, 0, sizeof mut);  /* wipe secret from our stack ASAP */
+  if (rc != 0) {
+    vlog("staging: sp_build_launcher failed rc=%d", rc);
+    return;
+  }
+  if (write_whole_file_atomic(dstlauncher, patched, patched_sz) != 0) {
+    memset(patched, 0, patched_sz);
+    free(patched);
+    vlog("staging: failed to write %s", dstlauncher);
+    return;
+  }
+  memset(patched, 0, patched_sz);  /* wipe token-bearing buffer */
+  free(patched);
+
+  /* Flip-byte sanity check through the overlay's own copy. */
+  int fd = open(dstlauncher, O_RDONLY);
+  unsigned char b = 0;
+  int flip_ok = (fd >= 0 && lseek(fd, PATCH_OFF, SEEK_SET) == (off_t)PATCH_OFF &&
+                 read(fd, &b, 1) == 1 && b == PATCH_BYTE);
+  if (fd >= 0) close(fd);
+  if (!flip_ok) {
+    vlog("staging: patched launcher.js flip-byte verify FAILED");
     return;
   }
 
-  /* Re-apply the Metrics.js crash guard. It is a separate chunk that the stock
-   * app0 copy above just restored, so without this a re-stage reintroduces the
-   * boot-time TypeError. Optional: if no patched copy is staged, warn and go on. */
-  if (access(PATCH_SRC_METRICS, R_OK) == 0) {
-    char dstmetrics[1216];
-    snprintf(dstmetrics, sizeof dstmetrics, "%s/app/Metrics.js", OVERLAY);
-    if (copy_file(PATCH_SRC_METRICS, dstmetrics) < 0) {
-      vlog("staging: failed to overwrite overlay Metrics.js from %s", PATCH_SRC_METRICS);
-      return;
-    }
-    if (file_size(dstmetrics) != METRICS_SIZE) {
-      vlog("staging: patched Metrics.js size %lld != expected %lld; refusing",
-           (long long)file_size(dstmetrics), (long long)METRICS_SIZE);
-      return;
-    }
-    vlog("staging: Metrics.js crash guard applied");
-  } else {
-    vlog("staging: WARNING no patched Metrics.js at %s; boot crash guard NOT applied",
-         PATCH_SRC_METRICS);
+  /* Regenerate Metrics.js from the harvested original. */
+  orig_buf = NULL; orig_sz = 0;
+  if (read_whole_file(ORIG_METRICS, &orig_buf, &orig_sz) != 0) {
+    vlog("staging: failed to read %s", ORIG_METRICS);
+    return;
   }
+  patched = NULL; patched_sz = 0;
+  rc = sp_build_metrics(orig_buf, orig_sz, &patched, &patched_sz);
+  free(orig_buf);
+  if (rc != 0) {
+    vlog("staging: sp_build_metrics failed rc=%d", rc);
+    return;
+  }
+  if (write_whole_file_atomic(dstmetrics, patched, patched_sz) != 0) {
+    free(patched);
+    vlog("staging: failed to write %s", dstmetrics);
+    return;
+  }
+  free(patched);
+  if (file_size(dstmetrics) != METRICS_SIZE) {
+    vlog("staging: patched Metrics.js size %lld != expected %lld",
+         (long long)file_size(dstmetrics), (long long)METRICS_SIZE);
+    return;
+  }
+  vlog("staging: Metrics.js crash guard applied");
 
-  int fd = open(STAGE_MARKER, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+  fd = open(STAGE_MARKER, O_WRONLY | O_CREAT | O_TRUNC, 0666);
   if (fd >= 0) {
-    ssize_t w = write(fd, PATCHED_SHA256 "\n", strlen(PATCHED_SHA256) + 1);
+    const char *done = "patched\n";
+    ssize_t w = write(fd, done, strlen(done));
     (void)w;
     close(fd);
   }
-  vlog("staging done, patched sha OK");
+  vlog("staging done, flip byte OK");
 }
 
 /* ---- mount / unmount (BackPork iovec recipe) -------------------------- */
@@ -1160,29 +1313,69 @@ overlay_mounted_anywhere(void) {
   return found;
 }
 
-/* 1 if the marker records an auto-restart already done for THIS build */
+/* Derive the auto-restart marker key from the current seed.
+ * key = first 16 hex chars of sha256(mut). Returns 0 on success; on failure,
+ * out[0] is '\0'. Wipes the mut from local stack before returning. */
+#define AR_KEY_LEN 16
+static int
+seed_short_key(char out[AR_KEY_LEN + 1]) {
+  char mut[SP_MUT_MAX + 1];
+  char sf[SP_STOREFRONT_MAX + 1];
+  char uid[SP_USERID_MAX + 1];
+  char ca[SP_CAPTURED_AT_MAX + 1];
+  out[0] = '\0';
+  if (sp_load_seed(SEED_PATH, mut, sf, uid, ca) != 0) {
+    return -1;
+  }
+  uint8_t h[32];
+  amp_sha256_ctx c;
+  amp_sha256_init(&c);
+  amp_sha256_update(&c, mut, strlen(mut));
+  amp_sha256_final(&c, h);
+  memset(mut, 0, sizeof mut);  /* wipe secret before returning */
+  for (int i = 0; i < AR_KEY_LEN / 2; i++) {
+    static const char hex[] = "0123456789abcdef";
+    out[i * 2]     = hex[(h[i] >> 4) & 0xf];
+    out[i * 2 + 1] = hex[h[i] & 0xf];
+  }
+  out[AR_KEY_LEN] = '\0';
+  return 0;
+}
+
+/* 1 if the marker records an auto-restart already done for THIS SEED */
 static int
 ar_marker_current(void) {
-  char buf[sizeof(PATCHED_SHA256)];
-  size_t want = sizeof(PATCHED_SHA256) - 1;
+  char want[AR_KEY_LEN + 1];
+  if (seed_short_key(want) != 0) {
+    return 0;
+  }
+  char buf[AR_KEY_LEN];
   int fd = open(AUTORESTART_MARKER, O_RDONLY);
   if (fd < 0) {
     return 0;
   }
-  ssize_t r = read(fd, buf, want);
+  ssize_t r = read(fd, buf, AR_KEY_LEN);
   close(fd);
-  return r == (ssize_t)want && memcmp(buf, PATCHED_SHA256, want) == 0;
+  return r == (ssize_t)AR_KEY_LEN && memcmp(buf, want, AR_KEY_LEN) == 0;
 }
 
 /* 0 if the marker is durably written, -1 otherwise */
 static int
 ar_write_marker(void) {
-  size_t len = strlen(PATCHED_SHA256) + 1;
+  char key[AR_KEY_LEN + 1];
+  if (seed_short_key(key) != 0) {
+    return -1;
+  }
+  char line[AR_KEY_LEN + 2];
+  memcpy(line, key, AR_KEY_LEN);
+  line[AR_KEY_LEN] = '\n';
+  line[AR_KEY_LEN + 1] = '\0';
+  size_t len = AR_KEY_LEN + 1;  /* key + newline, no NUL */
   int fd = open(AUTORESTART_MARKER, O_WRONLY | O_CREAT | O_TRUNC, 0666);
   if (fd < 0) {
     return -1;
   }
-  ssize_t w = write(fd, PATCHED_SHA256 "\n", len);
+  ssize_t w = write(fd, line, len);
   int c = close(fd);
   return (w == (ssize_t)len && c == 0) ? 0 : -1;
 }
@@ -1575,6 +1768,117 @@ poll_loop(void) {
 
 /* ---- entry ------------------------------------------------------------ */
 
+/* ---- phone-first HTTP setup (owner-supplied token flow) --------------- */
+
+/* Discover this console's primary LAN IPv4. Opens a UDP socket and `connect`s
+ * it to a public address (no packet is sent on connect for SOCK_DGRAM, just a
+ * route is chosen), reads the local peer back from getsockname, formats as
+ * dotted-quad into out[]. Returns 0 on success. */
+static int
+discover_lan_ip(char *out, size_t cap) {
+  int s = socket(AF_INET, SOCK_DGRAM, 0);
+  if (s < 0) return -1;
+  struct sockaddr_in sa;
+  memset(&sa, 0, sizeof sa);
+  sa.sin_family = AF_INET;
+  sa.sin_port = htons(53);
+  sa.sin_addr.s_addr = htonl(0x01010101);  /* 1.1.1.1 - route pick only */
+  if (connect(s, (struct sockaddr *)&sa, sizeof sa) != 0) {
+    close(s);
+    return -1;
+  }
+  struct sockaddr_in local;
+  socklen_t llen = sizeof local;
+  int rc = getsockname(s, (struct sockaddr *)&local, &llen);
+  close(s);
+  if (rc != 0) return -1;
+  return inet_ntop(AF_INET, &local.sin_addr, out, (socklen_t)cap) ? 0 : -1;
+}
+
+/* HTTP server callback. Runs on the HTTP thread with NO lock held. Writes
+ * seed.json atomically, invalidates the stage/autorestart markers so the next
+ * launch re-stages with the new seed, and toasts. NEVER logs the mut. */
+static void
+on_seed_captured(const char *mut, const char *storefront, const char *user_id) {
+  if (!mut || !*mut) {
+    vlog("on_seed: empty mut");
+    notify("ps5apple: invalid token.");
+    return;
+  }
+
+  char now_iso[32];
+  char exp_iso[32];
+  time_t now = time(NULL);
+  struct tm tmv;
+  gmtime_r(&now, &tmv);
+  strftime(now_iso, sizeof now_iso, "%Y-%m-%dT%H:%M:%SZ", &tmv);
+  time_t exp = now + 180LL * 86400;  /* ~180 day MUT TTL */
+  gmtime_r(&exp, &tmv);
+  strftime(exp_iso, sizeof exp_iso, "%Y-%m-%dT%H:%M:%SZ", &tmv);
+
+  int fd = open(SEED_TMP, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+  if (fd < 0) {
+    vlog("on_seed: open(%s) failed errno=%d", SEED_TMP, errno);
+    notify("ps5apple: could not save token.");
+    return;
+  }
+  fchmod(fd, 0600);
+  char buf[4096];
+  int n = snprintf(buf, sizeof buf,
+      "{\n"
+      "  \"schema\": 1,\n"
+      "  \"mut\": \"%s\",\n"
+      "  \"userId\": \"%s\",\n"
+      "  \"storefront\": \"%s\",\n"
+      "  \"capturedAt\": \"%s\",\n"
+      "  \"expiresAt\": \"%s\",\n"
+      "  \"source\": \"phone-browser\"\n"
+      "}\n",
+      mut,
+      user_id ? user_id : "UserId_1",
+      storefront ? storefront : "143441-1,29",
+      now_iso, exp_iso);
+  if (n <= 0 || (size_t)n >= sizeof buf) {
+    close(fd);
+    unlink(SEED_TMP);
+    memset(buf, 0, sizeof buf);
+    vlog("on_seed: json too large");
+    notify("ps5apple: token too large.");
+    return;
+  }
+  ssize_t w = write(fd, buf, (size_t)n);
+  int fs = fsync(fd);
+  close(fd);
+  memset(buf, 0, sizeof buf);  /* wipe secret from our stack */
+  if (w != n || fs != 0) {
+    unlink(SEED_TMP);
+    vlog("on_seed: write/fsync failed errno=%d", errno);
+    notify("ps5apple: could not save token.");
+    return;
+  }
+  if (rename(SEED_TMP, SEED_PATH) != 0) {
+    unlink(SEED_TMP);
+    vlog("on_seed: rename -> %s failed errno=%d", SEED_PATH, errno);
+    notify("ps5apple: could not save token.");
+    return;
+  }
+
+  /* Invalidate any prior staging so the next launch picks up the new seed.
+   * Also clear the autorestart marker so the auto-close+relaunch arms once
+   * for the new seed. Lock for the write-visible invariants. */
+  pthread_mutex_lock(&g_lock);
+  unlink(STAGE_MARKER);
+  unlink(AUTORESTART_MARKER);
+  g_stage_blocked = 0;
+  pthread_mutex_unlock(&g_lock);
+
+  /* Metadata log only. mut length is informative, not the mut itself. */
+  vlog("on_seed: token captured (mut_len=%zu) -> seed.json", strlen(mut));
+  notify("ps5apple: token imported. Launch Apple Music to sign in.");
+}
+
+/* ---- entry ------------------------------------------------------------ */
+
 int
 main(void) {
   /* a write to a dead loader socket must not kill us while a mount is live */
@@ -1586,21 +1890,29 @@ main(void) {
 
   vlog("========================================");
   vlog("ps5apple watcher starting (title %s)", TITLE);
-  vlog("overlay=%s patch_src=%s", OVERLAY, PATCH_SRC);
+  vlog("overlay=%s seed=%s", OVERLAY, SEED_PATH);
+
+  /* wire seed_patch's logger to ours; it must not log secrets by contract */
+  sp_set_logger(vlog);
 
   int staged = overlay_complete();
+  int has_seed = (access(SEED_PATH, F_OK) == 0);
+
   if (staged) {
     vlog("overlay already staged");
     notify("ps5apple ready (patched). Open Apple Music and sign in.");
+  } else if (!has_seed) {
+    vlog("overlay not staged; no seed yet (awaiting phone setup)");
+    /* URL toast is posted below once we know our LAN IP */
   } else {
-    vlog("overlay not staged; will stage on first launch while app runs");
-    notify("ps5apple ready. Open Apple Music - the first run sets up the patch.");
+    vlog("overlay not staged; seed present; will stage on next launch");
+    notify("ps5apple ready. Open Apple Music to apply the patch.");
   }
 
   /* a freshly started watcher never resumes an in-flight auto-restart */
   if (access(AUTORESTART_MARKER, F_OK) == 0) {
-    vlog("autorestart: marker %s present (%s this build)", AUTORESTART_MARKER,
-         ar_marker_current() ? "already done for" : "from a different build than");
+    vlog("autorestart: marker %s present (%s this seed)", AUTORESTART_MARKER,
+         ar_marker_current() ? "already done for" : "from a different seed than");
   }
 
   /* release any overlay left mounted from a previous run with no live app */
@@ -1609,6 +1921,31 @@ main(void) {
   /* once, for the auto-restart's foreground-user lookup */
   int ur = sceUserServiceInitialize(0);
   vlog("sceUserServiceInitialize ret=0x%08x", (unsigned)ur);
+
+  /* Start the phone-first HTTP capture server (LAN-bound). If it fails to
+   * bind, the watcher still runs; the owner just can't re-seed from a phone
+   * until the port is free. */
+  if (http_server_start(HTTP_PORT, DATA_DIR, on_seed_captured) != 0) {
+    vlog("http_server_start failed; phone setup disabled");
+    notify("ps5apple: setup port %d busy. Phone capture disabled.", HTTP_PORT);
+  } else {
+    char nonce[7];
+    http_server_get_nonce(nonce);
+    char ip[32];
+    if (discover_lan_ip(ip, sizeof ip) == 0) {
+      vlog("http server: http://%s:%d/#code=%s", ip, HTTP_PORT, nonce);
+      if (!has_seed) {
+        notify("ps5apple setup: open http://%s:%d/#code=%s on your phone.",
+               ip, HTTP_PORT, nonce);
+      }
+    } else {
+      vlog("http server: port %d (LAN IP unknown); code=%s", HTTP_PORT, nonce);
+      if (!has_seed) {
+        notify("ps5apple setup: open http://<ps5-ip>:%d/ on your phone. Code: %s",
+               HTTP_PORT, nonce);
+      }
+    }
+  }
 
   /* resident: this never returns */
   poll_loop();

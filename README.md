@@ -23,36 +23,6 @@ subscription; Apple's servers still authorise every library and playback request
 token. ps5apple only works around the PS5 app's PSN coupling so your real subscription is usable
 offline-from-PSN.
 
-## How it works
-
-The app's frontend is a bundled web app at `app0/app/`. ps5apple makes five small edits to two files
-and serves the patched copies over the app's read-only mount at launch:
-
-1. **first-party-auth** — flip `Config.supportsFirstPartyAuth()` from false to true, so the app uses
-   Apple's own in-app sign-in instead of the Sony PSN-link dialog (which fails offline).
-2. **account-seed** — write a signed-in account record plus a cookie jar carrying **your**
-   `media-user-token` into the app's own local storage at startup. `account.isSignedIn` then becomes
-   true with no PSN broker. The app mints its own developer token (offline, Apple-only network) and
-   authorises `/me` calls on your token — the same shape the stock "third-party" path uses.
-3. **subscription-gate** — report the subscription as active (your subscription is real; Apple still
-   enforces it on your token — this only works around the app's unreliable offline capability probe).
-4. **metrics-null-guard** (`Metrics.js`) — a one-token null-guard that fixes a boot-time `TypeError`
-   this configuration otherwise hits.
-5. **delivery** — a resident watcher ELF detects the app launching and `nullfs`-mounts a patched copy
-   of the app's `app0` tree over the read-only sandbox mount, then unmounts on exit. It verifies the
-   installed build against known-good hashes and refuses anything it does not recognise, and posts
-   on-screen toast notifications so you know what it is doing (see [Delivery notes](#delivery-notes)).
-
-On the **first** launch after install the watcher stages the patched overlay (~65 MB copied from the
-app's own files) while the app runs, so that first run is unpatched. This is now **automatic**: once
-staging finishes the watcher closes Apple Music and reopens it patched, with toasts telling you what
-is happening — you do not close and reopen it by hand. It does this once per install; from then on
-every launch is patched from the start. If the automatic reopen cannot run, a toast asks you to open
-Apple Music yourself.
-
-Full detail and the reverse-engineering notes are in [docs/PLAN.md](docs/PLAN.md). The exact edits
-are in [frontend/patches/](frontend/patches/) and the hash gate in [hashes/](hashes/).
-
 ## What it does not do
 
 - **Ship any Apple code.** This repository holds only patch logic, short anchor signatures used to
@@ -61,35 +31,99 @@ are in [frontend/patches/](frontend/patches/) and the hash gate in [hashes/](has
 - Give you Apple Music for free, or bypass a trial — it makes an existing paid subscription usable.
 - Work on an unmodified console.
 
-## Build and install (outline)
+## Install and use (eight steps, phone-first)
 
-You need: a jailbroken PS5 (fw 12.00) with an ELF loader, the Apple Music app installed, the
-[ps5-payload-dev SDK](https://github.com/ps5-payload-dev/sdk), and your own `media-user-token`
-(from a signed-in `music.apple.com` session on your own account).
+You need: a jailbroken PS5 (fw 12.00) with an ELF loader, Apple Music `01.000.035` installed,
+an active Apple Music subscription, and a phone (or any other device with a modern browser) on
+the same network as the console.
 
-1. **Dump** your app's `app0/app/` frontend (e.g. over FTP) into
-   `dumps/applemusic-frontend-01.000.035/app/`. Nothing in `dumps/` is ever committed.
-2. **Build the patched frontend** (your token is read from a file and only ever written into the
-   git-ignored `out/`):
-   ```
-   python -I tools/build_patch.py \
-     --launcher dumps/applemusic-frontend-01.000.035/app/launcher.js \
-     --metrics  dumps/applemusic-frontend-01.000.035/app/Metrics.js \
-     --mut-file /path/to/your.media-user-token \
-     --outdir out
-   ```
-   It prints the `PATCHED_SHA256` and `LAUNCHER_SIZE` for the next step.
-3. **Build the payload**: set those two values in `payload/src/ps5apple.c`, then `make` in `payload/`
-   with the SDK on `PS5_PAYLOAD_SDK`.
-4. **Stage + run**: place the patched `out/launcher.js` and `out/Metrics.js` as the overlay's patch
-   sources, send the payload with your loader, and launch Apple Music. See
-   [payload/README.md](payload/README.md).
+1. Install Apple Music `01.000.035` on the console. See [docs/PLAN.md §10](docs/PLAN.md) for
+   the PSN-free install path (`merge_pkg.py`, `fetchpkg-gui`).
+2. Download `ps5apple.elf` from the GitHub Release and load it with your usual ELF loader
+   (Payload Manager, etaHEN, elfldr).
+3. The console posts a top-right toast:
+   `ps5apple setup: open http://<your-ps5-ip>:19210/#code=XXXXXX on your phone.`
+4. Open that URL on your phone. The setup page has a draggable **bookmarklet** labeled
+   `ps5apple import` — save it to your browser's bookmarks.
+5. On your phone, go to `music.apple.com` and sign in with your own Apple ID and 2FA.
+6. Tap the `ps5apple import` bookmark.
+7. Your phone navigates to the PS5's success page and the console toasts
+   `token imported`.
+8. Open Apple Music on the PS5. The first launch stages the overlay, auto-closes, and reopens
+   patched; you sign in to your library and the subscription is recognised.
+
+Re-seeding (every ~180 days when the token expires, or any time you want to switch accounts):
+repeat steps 3–7. The overlay re-stages on the next launch.
+
+## How it works
+
+Apple's web MusicKit sign-in on `music.apple.com` mints a `media-user-token` with no device
+attestation — just Apple ID + password + 2FA. The bookmarklet reads that cookie from your own
+signed-in session and POSTs it (through a top-level form submit, sidestepping mixed-content and
+CORS) to the HTTP server bound to the LAN by the resident `ps5apple.elf`. That server writes
+`/data/ps5apple/seed.json` on the console, mode 0600. On the next Apple Music launch the
+watcher reads the seed, regenerates the five patched edits in C from the stock app files (the
+first-party-auth flip, the account-seed block, the subscription gate, the `Metrics.js`
+null-guard), writes the result to an overlay staging tree, and `nullfs`-mounts it over the
+read-only `app0` sandbox.
+
+Five edits (same shape as before the rewrite, now applied **on-console** instead of pre-built
+on a PC):
+
+1. **first-party-auth** — flip `Config.supportsFirstPartyAuth()` from false to true, so the
+   app uses Apple's own in-app sign-in instead of the Sony PSN-link dialog.
+2. **account-seed** — write a signed-in account record plus a cookie jar carrying **your**
+   `media-user-token` into the app's local storage at startup. `account.isSignedIn` becomes
+   true with no PSN broker; the app mints its own developer token and authorises `/me` calls on
+   your token.
+3. **subscription-gate** — report the subscription as active (your subscription is real;
+   Apple's servers still enforce it on the token).
+4. **metrics-null-guard** — a one-token null-guard in `Metrics.js` that fixes a boot-time
+   `TypeError`.
+5. **delivery** — the resident watcher detects the app launching, `nullfs`-mounts the overlay,
+   and unmounts on exit via `kqueue` `NOTE_EXIT`. The patched byte is verified through the
+   sandbox view before the overlay is trusted.
+
+Full detail and the reverse-engineering notes are in [docs/PLAN.md](docs/PLAN.md). The patch
+logic lives in [payload/src/seed_patch.c](payload/src/seed_patch.c) and the capture server in
+[payload/src/http_server.c](payload/src/http_server.c).
+
+## Build from source
+
+With the [ps5-payload-dev SDK](https://github.com/ps5-payload-dev/sdk) on `PS5_PAYLOAD_SDK`:
+
+```
+cd payload
+make
+```
+
+Produces `ps5apple.elf` (the resident watcher + HTTP capture server) and `amunmount.elf` (the
+emergency unmount helper), both git-ignored. See [payload/README.md](payload/README.md).
+
+Host regression test for the on-console patcher (optional, for developers):
+
+```
+cc -std=gnu11 -O2 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+   -DSP_TESTING -Ipayload/src \
+   -o /tmp/test_seed_patch \
+   payload/tests/test_seed_patch.c payload/src/seed_patch.c payload/src/sha256.c
+/tmp/test_seed_patch
+```
+
+Should print `all 161 checks passed`.
 
 ## Security and privacy
 
-- Your `media-user-token` is a secret. It is passed to the build tool at build time and written only
-  into `out/` (git-ignored). **Never** commit `out/`, your token, your dump, or your account details.
-- `.gitignore` excludes dumps, build output, logs, tokens and cookies. Keep it that way.
+- Your `media-user-token` is a secret. It is captured on the console from your own browser
+  session and written to `/data/ps5apple/seed.json` with mode 0600. It never leaves the
+  console. **Never** commit the seed, your token, your dump, or your account details.
+- The HTTP capture server is bound to the LAN (not loopback) so your phone can reach it, but
+  protected by a 6-character nonce generated at startup. The nonce is shown in a system toast
+  on the console and must appear in every mutating request.
+- `.gitignore` excludes dumps, build output, logs, tokens, cookies, and `seed.json`. Keep it
+  that way.
+- Host-header allowlist blocks DNS-rebinding; response headers set `X-Frame-Options: DENY`,
+  `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`, `Referrer-Policy: no-referrer`.
 
 ## Delivery notes
 

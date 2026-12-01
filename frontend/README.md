@@ -9,6 +9,9 @@ never a copy of the Apple Music frontend itself.**
   it; the injected code is original, and the owner's `media-user-token` appears only as a
   `<MEDIA_USER_TOKEN>` placeholder.
 
-The host-side tool [`tools/build_patch.py`](../tools/) reads this logic, takes your own dump plus
-your own token, and produces the patched files in the git-ignored `out/`. See the top-level
-[README](../README.md) and [docs/PLAN.md](../docs/PLAN.md).
+The patch is applied **on-console** by the payload's `seed_patch.c` module (which reads the
+owner's token from `/data/ps5apple/seed.json` and regenerates the patched files in C before
+each stage). The host-side tool [`tools/build_patch.py`](../tools/) is the reference
+implementation and is byte-identical to the on-console port; it's kept for developer
+cross-checks (see [`payload/tests/`](../payload/tests/)) and is no longer part of the user-facing
+install flow. See the top-level [README](../README.md) and [docs/PLAN.md](../docs/PLAN.md).
