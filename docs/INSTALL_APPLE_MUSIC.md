@@ -6,7 +6,7 @@ a jailbroken, PSN-signed-out PS5 yourself — the step you do **before** anythin
 [README](../README.md).
 
 If Apple Music `01.000.035` is already installed and launches on your console, you can skip this
-guide and go straight to the [README](../README.md#install-and-use-eight-steps-phone-first).
+guide and go straight to the [README](../README.md#install-and-use).
 
 > **Scope and honesty.** ps5apple ships no Apple code and mirrors nothing. This guide describes the
 > same method the project's authors used to obtain their own copy for testing: discover the package
@@ -156,7 +156,7 @@ entitlement for it:
 
 Once Apple Music `01.000.035` is installed and launches to its sign-in screen, you are done with this
 guide. Continue with the
-[README](../README.md#install-and-use-eight-steps-phone-first): load `ps5apple.elf`, capture your
+[README](../README.md#install-and-use): load `ps5apple.elf`, capture your
 own token from your phone (or on the TV), and the patch is applied on the next launch.
 
 ---

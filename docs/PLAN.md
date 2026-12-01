@@ -140,7 +140,7 @@ several ways to capture it; all feed the same code path.
 - **Paste the token.** A fallback box on the setup page accepts the `media-user-token` value directly.
 
 A state-changing request must carry the 6-character nonce shown in the setup toast. Full step-by-step
-setup is in the [README](../README.md#install-and-use-eight-steps-phone-first).
+setup is in the [README](../README.md#install-and-use).
 
 ---
 
