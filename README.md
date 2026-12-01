@@ -11,10 +11,12 @@ small homebrew payload for a jailbroken console, modeled on
 locally cached web frontend so Apple's own sign-in path is used, your existing subscription is
 recognised, and playback runs through the console's native player — with no PSN link.
 
-**Status:** working on firmware **12.00**, Apple Music app **01.000.035**. Signs in, loads the real
-library and playlists, recognises an active subscription, and plays — console signed out of PSN. An
-earlier build could crash the whole console on app close (a delivery-watcher unmount race); that is
-**fixed and validated on-console** (2026-11-30). The first launch after install is unpatched by design
+**Status:** verified on firmware **12.00**, Apple Music app **01.000.035** — signs in, loads the real
+library and playlists, recognises an active subscription, and plays, console signed out of PSN. The
+payload is built to run across the current jailbreak window (**fw 7.00–13.60**, the Relapse chain);
+it is **tested only on 12.00** so far — other firmwares are expected to work but unverified (see
+[Firmware support](#firmware-support)). An earlier build could crash the whole console on app close
+(a delivery-watcher unmount race); that is **fixed and validated on-console** (2026-11-30). The first launch after install is unpatched by design
 while the overlay stages; the watcher then closes and reopens Apple Music for you, patched; see
 [Known quirks](#known-quirks) and [Delivery notes](#delivery-notes).
 
@@ -33,9 +35,9 @@ offline-from-PSN.
 
 ## Install and use (eight steps, phone-first)
 
-You need: a jailbroken PS5 (fw 12.00) with an ELF loader, Apple Music `01.000.035` installed,
-an active Apple Music subscription, and a phone (or any other device with a modern browser) on
-the same network as the console.
+You need: a jailbroken PS5 with an ELF loader (the current Relapse chain covers fw 7.00–13.60;
+tested here on 12.00), Apple Music `01.000.035` installed, an active Apple Music subscription, and a
+phone (or any other device with a modern browser) on the same network as the console.
 
 1. Install Apple Music `01.000.035` on the console. See [docs/PLAN.md §10](docs/PLAN.md) for
    the PSN-free install path (`merge_pkg.py`, `fetchpkg-gui`).
@@ -61,6 +63,30 @@ repeat steps 3–7. The overlay re-stages on the next launch.
 > it reads the token from `music.apple.com` and sends it to the console — see
 > [docs/IOS_SHORTCUT.md](docs/IOS_SHORTCUT.md). You can also run the bookmarklet from a
 > desktop/laptop browser, or use the **paste-the-token** option on the setup page.
+
+## Firmware support
+
+The payload targets the **current jailbreak window, fw 7.00–13.60** (the Relapse chain, which also
+covers PS5 Slim and Pro; 14.00+ has no public jailbreak). It is built with the
+[ps5-payload-dev SDK](https://github.com/ps5-payload-dev/sdk), which binds system functions at
+runtime, so **one prebuilt `ps5apple.elf` is meant to run across that whole range** — there are no
+per-firmware builds. Sandbox and mount handling is written defensively (it discovers the app's
+sandbox by scanning `/mnt/sandbox` and checks the live mount), rather than assuming a fixed layout.
+
+Honest caveats, because only firmware 12.00 has actually been tested:
+
+- **Other firmwares are expected to work but unverified.** The parts most likely to need attention
+  on a different firmware are the overlay mount onto the live app sandbox and the app-relaunch call;
+  both are guarded, but only a real test on each firmware confirms them. Reports are welcome.
+- **App version, not firmware, is what the patch targets.** Only Apple Music **01.000.035** is
+  supported (the payload refuses any other build by hash). PlayStation's required-firmware is a
+  *minimum*, so `01.000.035` should install and run on firmware newer than 12.00 and the patch
+  applies unchanged — **but this is unverified above 12.40**, and there are reports of an online
+  media-app license check on newer firmware (error `CE-100096-6`) that could interfere. If you are
+  on a newer firmware and `01.000.035` installs and runs, the rest should just work; please report
+  back either way.
+- Supporting a newer Apple Music app version would need a fresh dump of that version and its own
+  patch definition; the anchors are not assumed to survive between app versions.
 
 ## How it works
 

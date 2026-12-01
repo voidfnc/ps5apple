@@ -717,6 +717,22 @@ surface, not an overlay on the live `app0`.
   `sceNotificationSend` with `sceKernelSendNotificationRequest` fallback; (2) a **DeepLink action
   button** on that toast that opens the wizard; (3) the **wizard** itself (built). See the firmware
   note below for why (1) is a fallback-gated optional, not the base.
+- **Deliberately NOT built blind (queued for one on-console validation pass on .28):** the updating
+  toast (1+2) and the watcher's wizard-auto-open. Their correctness is only confirmable on hardware
+  — whether the `sceNotificationSend` JSON template actually renders and overwrites, and whether
+  `sceSystemServiceLaunchWebBrowser` behaves right after Apple Music closes (focus; NOTE_EXIT). The
+  toast also carries a wide-fw question (an undocumented symbol's behavior across firmwares), so the
+  build choice — hard-link `-lSceNotification` like the SDK sample (the lib is core/universal) vs
+  runtime `dlsym` via `<dlfcn.h>` (present in the SDK) for strict safety — is settled during that
+  pass, not guessed. Building them blind in the crash-sensitive watcher would cut against wide-fw
+  safety, so they wait for a deploy. The wizard PAGE is built and host-validated; only the launch
+  and live-phase wiring remain.
+
+**Code audit (2026-11-30):** the watcher's sandbox/mount handling is already the FW-defensive shape
+the research called for — `resolve_sandbox` scans `/mnt/sandbox/PPSA03622_*` (highest index) rather
+than assuming a layout, and `overlay_mounted_on` checks the live mount via `statfs`/`f_mntfromname`.
+No 12.00-specific hardcoding to fix; the residual cross-fw risk (mount-geometry *behavior*, the
+launch-context ABI) is already guarded and only confirmable per-fw on hardware.
 
 ## Wide firmware support (research 2026-11-30; detail run-logs/am-probe/)
 

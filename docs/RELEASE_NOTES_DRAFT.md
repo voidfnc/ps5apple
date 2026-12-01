@@ -19,8 +19,12 @@ build step, and no Apple code is shipped.
 
 ## Requirements
 
-- A jailbroken PS5 on firmware **12.00** with an ELF loader (Payload Manager, etaHEN, elfldr).
+- A jailbroken PS5 with an ELF loader (Payload Manager, etaHEN, elfldr). The payload targets the
+  current jailbreak window (**fw 7.00–13.60**, the Relapse chain) and is meant to run across it from
+  one build; it is **tested only on 12.00** so far (see Known limitations).
 - Apple Music app version **01.000.035** installed. Other versions are refused by a hash check.
+  (`01.000.035` should install on firmware newer than 12.00 — required firmware is a minimum — so
+  one app version is expected to cover the whole range; unverified above 12.40.)
 - An **active, paid Apple Music subscription** on your own Apple ID.
 - A phone (or any device with a modern browser) on the **same local network** as the console.
 
@@ -90,8 +94,14 @@ Both files can also be built from source with the
 
 ## Known limitations
 
-- **One firmware, one app version.** Only firmware 12.00 and Apple Music 01.000.035 have been
-  tested. Other app versions are refused; other firmware versions are untested.
+- **Tested on one firmware; one app version.** The payload is built to run across the Relapse
+  jailbreak window (fw 7.00–13.60) from a single build, but only firmware **12.00** has actually been
+  tested — other firmwares are expected to work but unverified, and the overlay mount and the
+  app-relaunch call are the parts most likely to need a real test per firmware. Only Apple Music
+  **01.000.035** is supported (other app versions are refused by hash and would each need their own
+  dump + patch). `01.000.035` should install on newer firmware, but that path is unverified above
+  12.40 and a reported online license check (`CE-100096-6`) could interfere. Reports from other
+  firmwares are welcome.
 - **The first launch restarts once.** The first run after a token import shows the stock sign-in
   screen for about 15 seconds while the patch is prepared, then the app closes and reopens patched.
 - **Playback warm-up after a cold boot.** The first two or three plays can fail with a "content
