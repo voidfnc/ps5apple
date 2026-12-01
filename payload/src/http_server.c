@@ -106,6 +106,8 @@ extern const char   g_qrcode_js[];      /* embedded QR library (qrcode_js.c) */
 extern const size_t g_qrcode_js_size;
 extern const char   g_wizard_html[];     /* on-TV setup wizard (wizard_html.c) */
 extern const size_t g_wizard_html_size;
+extern const char   g_diag_html[];        /* diagnostics page (diag_html.c) */
+extern const size_t g_diag_html_size;
 
 /* ---- state (written once in http_server_start, then read-only) -------- */
 
@@ -119,6 +121,7 @@ static seed_cb_t g_on_seed   = NULL;
 static char      g_nonce[NONCE_LEN + 1];
 static char      g_seed_path[320];
 static char      g_log_path[320];
+static char      g_diag_path[320];   /* <data_dir>/diag/latest.txt (watcher-written) */
 
 /* ---- small helpers ---------------------------------------------------- */
 
@@ -765,6 +768,74 @@ handle_status(int fd) {
   return send_json(fd, 200, body);
 }
 
+/* The diagnostics page (GET /diagnostics). Non-CORS (cors=0), like the wizard:
+ * a TV/phone surface whose body must not be cross-origin readable. */
+static int
+handle_diag_page(int fd, const char *host) {
+  ssize_t len = write_templated(-1, g_diag_html, g_diag_html_size, host,
+                                g_nonce);
+  if (send_head(fd, 200, "text/html; charset=utf-8", (size_t)len, 0,
+                NULL) == 0) {
+    write_templated(fd, g_diag_html, g_diag_html_size, host, g_nonce);
+  }
+  return 200;
+}
+
+/* The raw report (GET /diagnostics.txt), served as a download. Non-CORS so no
+ * other-origin page can read it. The report is token-free by construction
+ * (diag.c's self-check), but it stays off-limits to cross-origin JS anyway. The
+ * watcher writes it to g_diag_path; 404 if none has been generated yet. */
+static int
+handle_diag_txt(int fd) {
+  static const char none[] = "no diagnostics recorded\n";
+  /* O_NOFOLLOW: never traverse a symlink planted at the diag path, so this
+   * route can never be turned into an arbitrary-file read. O_NONBLOCK: a FIFO
+   * planted at the path must not block this server thread inside open(); the
+   * S_ISREG check below rejects it. (Harmless on a regular file.) */
+  int dfd = open(g_diag_path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+  if (dfd < 0) {
+    if (send_head(fd, 404, "text/plain; charset=utf-8", sizeof none - 1, 0,
+                  NULL) == 0) {
+      send_all(fd, none, sizeof none - 1);
+    }
+    return 404;
+  }
+  /* must be a plain regular file of a sane size (a real report is < 8 KiB) */
+  struct stat dst;
+  if (fstat(dfd, &dst) != 0 || !S_ISREG(dst.st_mode) ||
+      dst.st_size <= 0 || dst.st_size > 16384) {
+    close(dfd);
+    if (send_head(fd, 404, "text/plain; charset=utf-8", sizeof none - 1, 0,
+                  NULL) == 0) {
+      send_all(fd, none, sizeof none - 1);
+    }
+    return 404;
+  }
+  char buf[16384];
+  ssize_t got = read(dfd, buf, sizeof buf);
+  close(dfd);
+  if (got < 0) {
+    got = 0;
+  }
+  /* content gate: only ever serve something that is actually a diag report.
+   * Both the real report and the self-check refusal stub start with this. */
+  static const char magic[] = "[bundle]\nschema=1\n";
+  if ((size_t)got < sizeof magic - 1 ||
+      memcmp(buf, magic, sizeof magic - 1) != 0) {
+    if (send_head(fd, 404, "text/plain; charset=utf-8", sizeof none - 1, 0,
+                  NULL) == 0) {
+      send_all(fd, none, sizeof none - 1);
+    }
+    return 404;
+  }
+  if (send_head(fd, 200, "text/plain; charset=utf-8", (size_t)got, 0,
+                "Content-Disposition: attachment; "
+                "filename=\"ps5apple-diagnostics.txt\"\r\n") == 0 && got > 0) {
+    send_all(fd, buf, (size_t)got);
+  }
+  return 200;
+}
+
 /* Validate an already-parsed seed form, store the token, and send the
  * response. Shared by POST (form body) and GET (query string). The caller
  * owns `f` and must wipe it afterwards (it holds the token). */
@@ -1044,6 +1115,10 @@ serve(int fd, char *req) {
                      g_qrcode_js, g_qrcode_js_size);
   } else if (IS("GET", "/status")) {
     code = handle_status(fd);
+  } else if (IS("GET", "/diagnostics")) {
+    code = handle_diag_page(fd, host);
+  } else if (IS("GET", "/diagnostics.txt")) {
+    code = handle_diag_txt(fd);
   } else if (IS("GET", "/seed")) {
     int want_json = accepts_json(req, hdr_end);
     code = handle_seed_get(fd, want_json, query, query_len, &nonce_state);
@@ -1181,6 +1256,7 @@ http_server_start(int port, const char *data_dir,
     return -1;
   }
   snprintf(g_log_path, sizeof g_log_path, "%s/capture.log", data_dir);
+  snprintf(g_diag_path, sizeof g_diag_path, "%s/diag/latest.txt", data_dir);
   mkdir(data_dir, 0777);   /* normally already created by the watcher */
 
   /* the watcher already ignores SIGPIPE; guard anyway before any write */

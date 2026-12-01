@@ -1,10 +1,13 @@
 > DRAFT — the phone→token→patch flow is confirmed end-to-end on hardware from a **desktop/laptop
-> browser**. Still open before publishing: a mobile-friendly capture path (iOS Safari blocks the
-> bookmarklet — see Known limitations). Set the version, date and SHA-256 values at release time.
+> browser**, and the on-TV sign-in flow is confirmed on hardware too. The iPhone path (iOS Shortcut)
+> is host-validated against the console endpoint but still needs an on-device end-to-end run. Before
+> publishing: fill the **release date** and the two **SHA-256** values from the release build of
+> `ps5apple.elf` / `amunmount.elf` (they can only come from the built binaries).
 
 # ps5apple v0.1.0 (first public release)
 
-<!-- Version number and date are placeholders; set both at release time. -->
+<!-- Set the date below and the two SHA-256 values in Downloads from the release build. -->
+_Released: &lt;DATE&gt;_
 
 ## What it is
 
@@ -24,7 +27,7 @@ build step, and no Apple code is shipped.
   one build; it is **tested only on 12.00** so far (see Known limitations).
 - Apple Music app version **01.000.035** installed. Other versions are refused by a hash check.
   (`01.000.035` should install on firmware newer than 12.00 — required firmware is a minimum — so
-  one app version is expected to cover the whole range; unverified above 12.40.)
+  one app version is expected to cover the whole range; unverified above 12.00.)
 - An **active, paid Apple Music subscription** on your own Apple ID.
 - A phone (or any device with a modern browser) on the **same local network** as the console.
 
@@ -33,7 +36,8 @@ build step, and no Apple code is shipped.
 Full detail is in the
 [README](../README.md#install-and-use-eight-steps-phone-first).
 
-1. Install Apple Music `01.000.035` on the console.
+1. Install Apple Music `01.000.035` on the console — see
+   [INSTALL_APPLE_MUSIC.md](INSTALL_APPLE_MUSIC.md).
 2. Download `ps5apple.elf` below and load it with your ELF loader.
 3. The console shows a toast with a setup address:
    `http://<your-ps5-ip>:19210/#code=XXXXXX`.
@@ -106,7 +110,7 @@ Both files can also be built from source with the
   app-relaunch call are the parts most likely to need a real test per firmware. Only Apple Music
   **01.000.035** is supported (other app versions are refused by hash and would each need their own
   dump + patch). `01.000.035` should install on newer firmware, but that path is unverified above
-  12.40 and a reported online license check (`CE-100096-6`) could interfere. Reports from other
+  12.00 and a reported online license check (`CE-100096-6`) could interfere. Reports from other
   firmwares are welcome.
 - **The first launch restarts once.** The first run after a token import shows the stock sign-in
   screen for about 15 seconds while the patch is prepared, then the app closes and reopens patched.
