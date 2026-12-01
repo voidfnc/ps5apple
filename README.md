@@ -160,15 +160,23 @@ Honest caveats, because only firmware 12.00 has actually been tested:
 - **Other firmwares are expected to work but unverified.** The parts most likely to need attention
   on a different firmware are the overlay mount onto the live app sandbox and the app-relaunch call;
   both are guarded, but only a real test on each firmware confirms them. Reports are welcome.
-- **App version, not firmware, is what the patch targets.** Only Apple Music **01.000.035** is
-  supported (the payload refuses any other build by hash). PlayStation's required-firmware is a
-  *minimum*, so `01.000.035` should install and run on firmware newer than 12.00 and the patch
-  applies unchanged — **but this is unverified above 12.00**, and there are reports of an online
-  media-app license check on newer firmware (error `CE-100096-6`) that could interfere. If you are
-  on a newer firmware and `01.000.035` installs and runs, the rest should just work; please report
-  back either way.
-- Supporting a newer Apple Music app version would need a fresh dump of that version and its own
-  patch definition; the anchors are not assumed to survive between app versions.
+- **Install `01.000.035` whatever your firmware — do not install a newer build.** Only Apple Music
+  **01.000.035** is supported (the payload refuses any other build by hash). PlayStation's
+  required-firmware is a *minimum*, and `01.000.035` only requires fw 12.00, so it installs across the
+  **entire** 12.00 – 13.60 jailbreak range; because Apple Music ships its frontend inside the package,
+  that one build is the same frontend the patch already handles — **one app version, one patch, the
+  whole range**. If your firmware would let you install `.036`–`.038`, don't: a newer frontend fails
+  the hash check.
+- **Unverified above fw 12.40.** `01.000.035` is expected to run on firmware newer than 12.00 with the
+  patch unchanged, but only 12.00 has been tested, and community sources report an online media-app
+  licence check (`CE-100096-6`) starting at fw **12.60** that *could* block a signed-out console
+  (Apple Music is not named in those reports, so it may be unaffected — but it needs a real test). If
+  you are on 12.60 – 13.60 and `01.000.035` installs and signs in, please report back.
+- Supporting a different Apple Music version would need a fresh dump of that version and its own patch
+  definition; the anchors are not assumed to survive between app versions.
+
+For the full version→firmware table, the per-firmware install ceiling, the `CE-100096-6` analysis, and
+the compatibility roadmap, see **[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)**.
 
 ## How it works
 
