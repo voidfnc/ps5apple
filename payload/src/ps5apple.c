@@ -308,6 +308,18 @@ is_dir(const char *path) {
   return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
 }
 
+/* Existence check that works under elevated creds. access(2) tests the REAL
+ * uid, but this payload runs with an elevated EFFECTIVE uid and a different
+ * real uid, so access(R_OK)/access(F_OK) on a 0600 file (e.g. seed.json)
+ * wrongly fails EACCES. stat(2) resolves the path with the effective uid and
+ * does not test the file's read permission, so it is the correct check here;
+ * the later open()/read of the same file also use the effective uid. */
+static int
+path_exists(const char *path) {
+  struct stat st;
+  return stat(path, &st) == 0;
+}
+
 static long long
 file_size(const char *path) {
   struct stat st;
@@ -564,7 +576,7 @@ stage_overlay(const char *sb) {
   snprintf(dstmetrics, sizeof dstmetrics, "%s/app/Metrics.js", OVERLAY);
 
   /* need an owner-captured token before spending ~65 MB on the copy */
-  if (access(SEED_PATH, R_OK) != 0) {
+  if (!path_exists(SEED_PATH)) {
     vlog("stage: no %s (owner has not captured a token yet); refusing to stage",
          SEED_PATH);
     g_stage_blocked = 1;
@@ -589,7 +601,7 @@ stage_overlay(const char *sb) {
   /* Harvest the stock originals once. A later re-stage (e.g. after a re-seed)
    * can then run from these known buffers. */
   mkdirs(ORIG_DIR);
-  if (access(ORIG_LAUNCHER, R_OK) != 0) {
+  if (!path_exists(ORIG_LAUNCHER)) {
     if (copy_file(srclauncher, ORIG_LAUNCHER) < 0) {
       vlog("stage: failed to harvest %s -> %s (errno=%d)",
            srclauncher, ORIG_LAUNCHER, errno);
@@ -597,7 +609,7 @@ stage_overlay(const char *sb) {
     }
     vlog("stage: harvested original launcher.js");
   }
-  if (access(ORIG_METRICS, R_OK) != 0) {
+  if (!path_exists(ORIG_METRICS)) {
     if (copy_file(srcmetrics, ORIG_METRICS) < 0) {
       vlog("stage: failed to harvest %s -> %s (errno=%d)",
            srcmetrics, ORIG_METRICS, errno);
@@ -1386,7 +1398,7 @@ ar_enabled(void) {
   if (!AUTO_RESTART) {
     return 0;
   }
-  if (access(AUTORESTART_DISABLE, F_OK) == 0) {
+  if (path_exists(AUTORESTART_DISABLE)) {
     return 0;
   }
   return !ar_marker_current();
@@ -1896,7 +1908,7 @@ main(void) {
   sp_set_logger(vlog);
 
   int staged = overlay_complete();
-  int has_seed = (access(SEED_PATH, F_OK) == 0);
+  int has_seed = path_exists(SEED_PATH);
 
   if (staged) {
     vlog("overlay already staged");
@@ -1910,7 +1922,7 @@ main(void) {
   }
 
   /* a freshly started watcher never resumes an in-flight auto-restart */
-  if (access(AUTORESTART_MARKER, F_OK) == 0) {
+  if (path_exists(AUTORESTART_MARKER)) {
     vlog("autorestart: marker %s present (%s this seed)", AUTORESTART_MARKER,
          ar_marker_current() ? "already done for" : "from a different seed than");
   }
