@@ -25,6 +25,26 @@ subscription; Apple's servers still authorise every library and playback request
 token. ps5apple only works around the PS5 app's PSN coupling so your real subscription is usable
 offline-from-PSN.
 
+## Will this work on my PS5?
+
+Three things decide it — **a jailbroken console, firmware 12.00–13.60, and Apple Music `01.000.035`:**
+
+| Your PS5 | Works? |
+|---|---|
+| Jailbroken · firmware **12.00–13.60** · Apple Music **`01.000.035`** | ✅ **Yes** — this is the supported setup |
+| Jailbroken, but a **newer** Apple Music (`.036`+) is installed | ⚠️ Install **`.035`** instead — newer builds fail the patch's safety check |
+| Firmware **14.00 or newer** | ❌ No public jailbreak exists for 14.00+ |
+| Console **not jailbroken** | ❌ Requires a jailbroken PS5 |
+
+**Just install Apple Music `01.000.035` — on any firmware from 12.00 to 13.60.** It is the single
+version this patch supports, and because it only *requires* firmware 12.00 it installs across the
+whole jailbreak range. Get it from the **[prosperopatches archive](https://prosperopatches.com/PPSA03622)**
+(it redirects to Sony's own CDN; this project hosts nothing).
+
+> Firmware 12.00 is fully tested; **above 12.40 is expected to work but not hardware-tested yet** (a
+> possible online licence check, `CE-100096-6`). The full version→firmware table, the per-firmware
+> install ceiling, and the honest caveats are in **[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)**.
+
 ## Supported setup
 
 ps5apple is built and tested against **one exact configuration** — the one the project's authors run.
