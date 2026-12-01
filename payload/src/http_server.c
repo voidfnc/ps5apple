@@ -765,6 +765,57 @@ handle_status(int fd) {
   return send_json(fd, 200, body);
 }
 
+/* Validate an already-parsed seed form, store the token, and send the
+ * response. Shared by POST (form body) and GET (query string). The caller
+ * owns `f` and must wipe it afterwards (it holds the token). */
+static int
+seed_commit(int fd, int want_json, seed_form_t *f, const char **nonce_state) {
+  *nonce_state = "bad";
+
+  if (f->nonce_st != 1 || !nonce_matches(f->nonce, trim(f->nonce))) {
+    return seed_fail(fd, want_json, 400, "nonce", "Token not saved",
+        "The setup code is missing or wrong. Use the 6-character code from "
+        "the PS5 notification. If you used the bookmark, save it again from "
+        "the setup page: the code changes each time the payload is loaded.");
+  }
+  *nonce_state = "ok";
+
+  if (f->mut_st == 0 || (f->mut_st == 1 && trim(f->mut) == 0)) {
+    return seed_fail(fd, want_json, 400, "token", "Token not saved",
+                     "No token was sent. Paste the media-user-token value "
+                     "and try again.");
+  }
+  if (f->mut_st != 1 || !mut_valid(f->mut, strlen(f->mut))) {
+    return seed_fail(fd, want_json, 400, "token", "Token not saved",
+        "That does not look like an Apple Music token. Copy the whole "
+        "media-user-token value, with no quotes or spaces, and try again.");
+  }
+  /* optional fields: an empty value counts as absent */
+  if (f->storefront_st == 1 && trim(f->storefront) == 0) f->storefront_st = 0;
+  if (f->userid_st == 1 && trim(f->userid) == 0) f->userid_st = 0;
+  if (f->storefront_st != 0 &&
+      (f->storefront_st != 1 ||
+       !storefront_valid(f->storefront, strlen(f->storefront)))) {
+    return seed_fail(fd, want_json, 400, "storefront", "Token not saved",
+                     "The storefront value is not valid.");
+  }
+  if (f->userid_st != 0 &&
+      (f->userid_st != 1 || !userid_valid(f->userid, strlen(f->userid)))) {
+    return seed_fail(fd, want_json, 400, "userid", "Token not saved",
+                     "The user id value is not valid.");
+  }
+
+  /* no lock is held here: the callback does its own locking */
+  g_on_seed(f->mut, f->storefront_st ? f->storefront : NULL,
+            f->userid_st ? f->userid : NULL);
+
+  if (want_json) {
+    return send_json(fd, 200, "{\"ok\":true}\n");
+  }
+  send_head(fd, 303, NULL, 0, 1, "Location: /success\r\n");
+  return 303;
+}
+
 static int
 handle_seed_post(int fd, int want_json, const char *ctype, size_t ctype_len,
                  const char *body, size_t body_len, const char **nonce_state) {
@@ -778,7 +829,6 @@ handle_seed_post(int fd, int want_json, const char *ctype, size_t ctype_len,
                      "This address only accepts the setup form.");
   }
 
-  *nonce_state = "bad";
   memset(&f, 0, sizeof f);
   form_take(body, body_len, "nonce", f.nonce, sizeof f.nonce, &f.nonce_st);
   form_take(body, body_len, "mut", f.mut, sizeof f.mut, &f.mut_st);
@@ -787,55 +837,35 @@ handle_seed_post(int fd, int want_json, const char *ctype, size_t ctype_len,
   form_take(body, body_len, "userId", f.userid, sizeof f.userid,
             &f.userid_st);
 
-  if (f.nonce_st != 1 || !nonce_matches(f.nonce, trim(f.nonce))) {
-    code = seed_fail(fd, want_json, 400, "nonce", "Token not saved",
-        "The setup code is missing or wrong. Use the 6-character code from "
-        "the PS5 notification. If you used the bookmark, save it again from "
-        "the setup page: the code changes each time the payload is loaded.");
-    goto out;
-  }
-  *nonce_state = "ok";
+  code = seed_commit(fd, want_json, &f, nonce_state);
+  wipe(&f, sizeof f);
+  return code;
+}
 
-  if (f.mut_st == 0 || (f.mut_st == 1 && trim(f.mut) == 0)) {
-    code = seed_fail(fd, want_json, 400, "token", "Token not saved",
-                     "No token was sent. Paste the media-user-token value "
-                     "and try again.");
-    goto out;
-  }
-  if (f.mut_st != 1 || !mut_valid(f.mut, strlen(f.mut))) {
-    code = seed_fail(fd, want_json, 400, "token", "Token not saved",
-        "That does not look like an Apple Music token. Copy the whole "
-        "media-user-token value, with no quotes or spaces, and try again.");
-    goto out;
-  }
-  /* optional fields: an empty value counts as absent */
-  if (f.storefront_st == 1 && trim(f.storefront) == 0) f.storefront_st = 0;
-  if (f.userid_st == 1 && trim(f.userid) == 0) f.userid_st = 0;
-  if (f.storefront_st != 0 &&
-      (f.storefront_st != 1 ||
-       !storefront_valid(f.storefront, strlen(f.storefront)))) {
-    code = seed_fail(fd, want_json, 400, "storefront", "Token not saved",
-                     "The storefront value is not valid.");
-    goto out;
-  }
-  if (f.userid_st != 0 &&
-      (f.userid_st != 1 || !userid_valid(f.userid, strlen(f.userid)))) {
-    code = seed_fail(fd, want_json, 400, "userid", "Token not saved",
-                     "The user id value is not valid.");
-    goto out;
+/* GET /seed?nonce=CODE&mut=TOKEN — same capture as POST, but delivered by a
+ * top-level browser navigation. This matters on iOS: the Shortcuts app cannot
+ * reliably reach the LAN (its own "Local Network" permission is separate from
+ * the browser's), but a Shortcut can hand the token to the browser via an
+ * "Open URL" action, and the browser already holds LAN access. On success it
+ * 303-redirects to /success so the token-bearing URL does not linger in the
+ * address bar. The query string is never written to capture.log (log_safe). */
+static int
+handle_seed_get(int fd, int want_json, const char *query, size_t query_len,
+                const char **nonce_state) {
+  seed_form_t f;
+  int code;
+
+  memset(&f, 0, sizeof f);
+  if (query) {
+    form_take(query, query_len, "nonce", f.nonce, sizeof f.nonce, &f.nonce_st);
+    form_take(query, query_len, "mut", f.mut, sizeof f.mut, &f.mut_st);
+    form_take(query, query_len, "storefront", f.storefront,
+              sizeof f.storefront, &f.storefront_st);
+    form_take(query, query_len, "userId", f.userid, sizeof f.userid,
+              &f.userid_st);
   }
 
-  /* no lock is held here: the callback does its own locking */
-  g_on_seed(f.mut, f.storefront_st ? f.storefront : NULL,
-            f.userid_st ? f.userid : NULL);
-
-  if (want_json) {
-    code = send_json(fd, 200, "{\"ok\":true}\n");
-  } else {
-    send_head(fd, 303, NULL, 0, 1, "Location: /success\r\n");
-    code = 303;
-  }
-out:
+  code = seed_commit(fd, want_json, &f, nonce_state);
   wipe(&f, sizeof f);
   return code;
 }
@@ -1014,6 +1044,9 @@ serve(int fd, char *req) {
                      g_qrcode_js, g_qrcode_js_size);
   } else if (IS("GET", "/status")) {
     code = handle_status(fd);
+  } else if (IS("GET", "/seed")) {
+    int want_json = accepts_json(req, hdr_end);
+    code = handle_seed_get(fd, want_json, query, query_len, &nonce_state);
   } else if (IS("POST", "/seed")) {
     int want_json = accepts_json(req, hdr_end);
     v = find_header(req, hdr_end, "Content-Type", &vlen);
