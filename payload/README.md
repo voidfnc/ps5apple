@@ -14,8 +14,13 @@ code; the design derives from spotless (GPL-3.0).
 3. Unmounts when the app exits — on the app's `NOTE_EXIT` (which fires at the app's kill, before
    SceShellCore's `ProcessTerm`), so the overlay is always gone before the system tears the sandbox
    down.
-4. Posts PS5 system toasts at each stage (ready / setting-up / close-and-reopen / patch-active /
-   errors) via `sceKernelSendNotificationRequest`.
+4. On the **first run** (the launch that stages the overlay, which is itself unpatched), closes the
+   app via `sceLncUtilKillApp` and relaunches it via `sceSystemServiceLaunchApp` with a launch
+   context carrying the foreground user (`sceUserServiceGetForegroundUser`), so the user never has to
+   close and reopen by hand. The relaunch is picked up by the normal launch path in step 1 and
+   mounted like any other launch.
+5. Posts PS5 system toasts at each stage (ready / setting-up / restarting / patch-active / errors,
+   plus a manual close-and-reopen prompt as the fallback) via `sceKernelSendNotificationRequest`.
 
 The overlay is staged once (the app's `app0` must be populated, i.e. the app has run at least once).
 Staging **gates on the installed `launcher.js` hash** — it refuses to touch a build whose SHA-256 is
@@ -32,6 +37,16 @@ whole system). The watcher is written so a mount is never left behind:
   whose watcher fails to arm is unmounted immediately.
 - The **staging run is never mounted** — the first launch only stages (unpatched but safe); the next
   launch mounts a ready overlay.
+- The **first-run auto-restart is gated**: it runs at most once per install (an in-memory latch plus
+  a persistent marker, `/data/ps5apple/autorestart.done`, keyed on the build hash) and only when
+  nothing is mounted — the guards are re-checked immediately before the close, so a run with an
+  overlay is never auto-closed. The relaunch is issued only after the old sandbox is completely gone,
+  so nothing can be mounted onto a sandbox that is being torn down. The auto-restart code never
+  mounts or unmounts anything itself: the relaunched process is detected by the normal launch path
+  and mounted with `NOTE_EXIT` armed. Any failure degrades to a toast asking for a manual
+  close/reopen; the file `/data/ps5apple/no_autorestart` disables the feature without a rebuild.
+  These calls have no SDK header (declared by hand) and link via
+  `-lSceSystemService -lSceUserService`.
 - On a payload reload the new watcher **adopts** an overlay already mounted (checked with `statfs`)
   instead of stacking a second layer; unmount pops every layer, retries transient failures, and never
   unmounts the stock `app0`.

@@ -20,7 +20,7 @@ UNMOUNT_ELF := amunmount.elf
 SRCS        := src/ps5apple.c src/sha256.c
 
 CFLAGS := -Wall -Wextra -O2 -g
-LDLIBS := -lpthread
+LDLIBS := -lpthread -lSceSystemService -lSceUserService
 
 all: $(ELF) $(UNMOUNT_ELF)
 

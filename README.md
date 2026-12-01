@@ -14,9 +14,9 @@ recognised, and playback runs through the console's native player — with no PS
 **Status:** working on firmware **12.00**, Apple Music app **01.000.035**. Signs in, loads the real
 library and playlists, recognises an active subscription, and plays — console signed out of PSN. An
 earlier build could crash the whole console on app close (a delivery-watcher unmount race); that is
-**fixed and validated on-console** (2026-11-30). The first launch after install is still unpatched by
-design while the overlay stages (close it and relaunch); see [Known quirks](#known-quirks) and
-[Delivery notes](#delivery-notes).
+**fixed and validated on-console** (2026-11-30). The first launch after install is unpatched by design
+while the overlay stages; the watcher then closes and reopens Apple Music for you, patched; see
+[Known quirks](#known-quirks) and [Delivery notes](#delivery-notes).
 
 This is **not** a way to get Apple Music for free. You must already have an active, paid
 subscription; Apple's servers still authorise every library and playback request against your own
@@ -44,8 +44,11 @@ and serves the patched copies over the app's read-only mount at launch:
    on-screen toast notifications so you know what it is doing (see [Delivery notes](#delivery-notes)).
 
 On the **first** launch after install the watcher stages the patched overlay (~65 MB copied from the
-app's own files) while the app runs, so that first run is unpatched — a toast tells you to close
-Apple Music and open it again, and from then on every launch is patched from the start.
+app's own files) while the app runs, so that first run is unpatched. This is now **automatic**: once
+staging finishes the watcher closes Apple Music and reopens it patched, with toasts telling you what
+is happening — you do not close and reopen it by hand. It does this once per install; from then on
+every launch is patched from the start. If the automatic reopen cannot run, a toast asks you to open
+Apple Music yourself.
 
 Full detail and the reverse-engineering notes are in [docs/PLAN.md](docs/PLAN.md). The exact edits
 are in [frontend/patches/](frontend/patches/) and the hash gate in [hashes/](hashes/).
@@ -99,8 +102,16 @@ can never happen:
   SceShellCore's `ProcessTerm`), and that fast unmount is armed on **every** mount, by either the
   kqueue launch path or the poll loop.
 - **The staging run is never mounted.** The first launch after install stages the overlay while the
-  app runs and leaves that run unpatched (a toast says to close and reopen); it does not mount an
-  overlay it would then have to race to remove.
+  app runs and leaves that run unpatched; it does not mount an overlay it would then have to race to
+  remove.
+- **The first run restarts itself, safely.** After that one-time staging the watcher closes Apple
+  Music (a clean system-side close, `sceLncUtilKillApp`), waits until its sandbox is completely gone,
+  and relaunches it (`sceSystemServiceLaunchApp`). Because the staging run has nothing mounted,
+  closing it cannot trip the abort; the relaunch is an ordinary launch, mounted with the `NOTE_EXIT`
+  unmount armed like any other. It happens at most once per install and never touches a run that has
+  an overlay mounted. If any step fails, the watcher falls back to a toast asking you to close and
+  reopen (or just open) Apple Music manually; creating the file `/data/ps5apple/no_autorestart`
+  turns the automatic restart off.
 - **No stacking on reload.** If you reload the payload while a mount is live, the new watcher adopts
   the existing overlay (checked with `statfs`) instead of stacking a second layer, and the unmount
   pops every layer and retries transient failures — it never force-unmounts the stock `app0`.
@@ -113,18 +124,21 @@ could lose the race and crash; that, and a reload path that stacked a second ove
 validated on-console.
 
 **Toast notifications.** The watcher posts the PS5 system toast (top-right) at each stage so setup is
-self-explanatory: *ready* on load, *setting up patch (first run)…*, *patch ready — close and reopen*,
-*patch active — sign in*, and failure / unrecognised-version messages. It uses
+self-explanatory: *ready* on load, *setting up patch (first run)…*, *patch ready — restarting Apple
+Music…*, *patch active — sign in*, and failure / unrecognised-version messages (including a *close &
+reopen* / *open Apple Music* prompt if the automatic restart cannot run). It uses
 `sceKernelSendNotificationRequest` from libkernel (no SDK header; the request struct is declared in
 the source).
 
 ## Known quirks
 
-- **The first launch after install is unpatched.** The watcher has to stage a ~65 MB overlay the first
-  time the app runs, and the app reads its `launcher.js` before staging finishes — so that first run
-  shows the stock "sign in / free trial" screen (and "can't connect" if Apple hosts are sinkholed).
-  Close Apple Music and launch it again: the overlay is now staged, so the second launch comes up
-  patched. This is safe — the first run no longer crashes on close.
+- **The first launch after install restarts once.** The watcher has to stage a ~65 MB overlay the
+  first time the app runs, and the app reads its `launcher.js` before staging finishes — so that first
+  run briefly shows the stock "sign in / free trial" screen (and "can't connect" if Apple hosts are
+  sinkholed). After roughly ten seconds of staging the watcher closes Apple Music and reopens it
+  automatically, and it comes up patched; you do not have to do anything. If the automatic reopen
+  can't run, a toast asks you to open Apple Music manually — the overlay is already staged, so that
+  launch is patched. Either way it is safe: the first run does not crash on close.
 - The first 2–3 playback attempts after a cold boot can fail with "the content can't be played… you
   don't have access or it's no longer available", then succeed. This is a native FairPlay/auth
   warm-up race (the auth hand-off is a one-shot startup message with no retry on failure), not an

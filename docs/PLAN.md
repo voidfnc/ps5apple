@@ -484,21 +484,43 @@ anyone's. The user supplies their own package. We ship the generic merger/verifi
 
 ## Roadmap
 
-Two planned improvements toward a seamless, download-and-go experience. Both preserve the delivery
-safety invariant (no nullfs overlay is ever left on `app0` to race ShellCore's `ProcessTerm`).
+Two improvements toward a seamless, download-and-go experience: A is implemented and validated, B is
+planned. Both preserve the delivery safety invariant (no nullfs overlay is ever left on `app0` to race
+ShellCore's `ProcessTerm`).
 
 ### A. Hands-off first run (auto close + relaunch)
 
-Today the first launch after install only *stages* the overlay (that run stays unpatched) and a toast
-asks the user to close and reopen Apple Music manually. Goal: do that automatically.
+> **STATUS — IMPLEMENTED + VALIDATED on-console (2026-11-30, fw 12.00, app 01.000.035).**
+
+The first launch after install only *stages* the overlay (that run stays unpatched). Previously a
+toast asked the user to close and reopen Apple Music manually; the watcher now does that itself.
+
+**Validated.** One full cycle on real hardware, hands-off and crash-safe:
+
+1. The user opens Apple Music once. The watcher stages the ~65 MB overlay (482 files, patched hash
+   verified); that run is unpatched and nothing is mounted on it.
+2. **Auto-close:** `sceLncUtilKillApp(app_id)` returned 0 and the app exited cleanly — the kernel log
+   shows a graceful, non-forced kill with no coredump, and ShellCore's `EndAppMount` returned.
+3. **Auto-relaunch:** `sceSystemServiceLaunchApp(title, argv, &ctx)` with an empty argv
+   (`argv[0] = NULL`) and a launch context whose `user_id` comes from
+   `sceUserServiceGetForegroundUser`. On success it returns the **new app's id** (a positive value),
+   not 0. Passing NULL for argv/context is rejected with `0x80940005` (invalid argument) — the
+   foreground-user context is required.
+4. The relaunched run is detected by the normal launch path and auto-mounted (`nmount` nullfs ok,
+   patched byte verified through the sandbox view) — it comes up **patched**.
+5. Closing the patched run: the watcher's `NOTE_EXIT` unmount ran **before** ShellCore's
+   `ProcessTerm`/`EndAppMount`, which then returned in ~47 ms.
+
+Across the kernel log of the whole cycle: **zero aborts, zero panics, zero unmount failures.** The
+APIs are header-less in the SDK (declared by hand in the source) and linked via
+`-lSceSystemService -lSceUserService`.
 
 - **Mechanism (on-console, in the watcher ELF).** After staging completes on the first launch, a
   one-shot detached thread: toast → cleanly close Apple Music → wait until the old sandbox is fully
   gone → relaunch it → the existing mount path patches the fresh run. APIs (all present in the SDK
   stubs, declared by hand since no headers ship): `sceLncUtilKillApp` (app id from
-  `sceKernelGetAppInfo`), with `sceSystemServiceKillApp` as fallback, for the close;
-  `sceUserServiceGetForegroundUser` + `sceSystemServiceLaunchApp` for the relaunch. Link
-  `-lSceSystemService -lSceUserService`.
+  `sceKernelGetAppInfo`) for the close; `sceUserServiceGetForegroundUser` +
+  `sceSystemServiceLaunchApp` for the relaunch. Link `-lSceSystemService -lSceUserService`.
 - **Why it's safe.** The staging run has nothing mounted, so closing it cannot trip the ShellCore
   abort. The one new hazard is mounting onto a *dying* sandbox if the relaunch is detected before the
   old sandbox finishes tearing down — closed by a mandatory "no `PPSA03622_*` sandbox exists"
@@ -508,10 +530,11 @@ asks the user to close and reopen Apple Music manually. Goal: do that automatica
   keyed on the build hash) means at most one auto-restart per install/build; normal patched runs and
   user-initiated sessions are never auto-closed.
 - **Fallbacks.** Any failure (close fails, sandbox won't clear, relaunch refused — including this
-  console's intermittent kstuff PPR boot failure that fails *any* content launch) degrades to the
-  current manual "close & reopen" toast. Never hangs, never loops, never crashes.
+  console's intermittent kstuff PPR boot failure that fails *any* content launch) degrades to a
+  manual toast ("close & reopen" or, once the app is already closed, "open Apple Music to sign in").
+  Never hangs, never loops, never crashes.
 - **Toasts.** "setting up patch (first run)…" → "patch ready — restarting Apple Music…" → "patch
-  active — sign in". **Knobs.** Default on once validated; off until then; kill-switch file
+  active — sign in". **Knobs.** Default on (`AUTO_RESTART 1`); kill-switch file
   `/data/ps5apple/no_autorestart` restores the manual flow with no rebuild.
 
 ### B. Universal, download-and-go release (no per-user token baking)

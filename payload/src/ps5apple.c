@@ -88,6 +88,27 @@
 #define POLL_MS        500      /* poll loop cadence */
 #define HEARTBEAT_SEC  10       /* throttle for the alive heartbeat line */
 
+/* Hands-off first run: once the first launch has staged the overlay, close
+ * Apple Music and relaunch it so it comes up patched (see the auto-restart
+ * section). At most one auto-restart per (install, build): the marker holds
+ * PATCHED_SHA256, so a new build re-arms once. The watcher never deletes it. */
+#define AUTO_RESTART                  1      /* 0 = old manual close+reopen flow */
+#define AUTO_RESTART_SIGKILL_FALLBACK 0      /* 1 = SIGKILL eboot if LNC kill fails */
+#define AUTORESTART_MARKER  DATA_DIR "/autorestart.done"
+#define AUTORESTART_DISABLE DATA_DIR "/no_autorestart"   /* file present => manual flow */
+#define AR_PRECLOSE_MS     2500   /* let the "restarting" toast be read */
+#define AR_KILL_WAIT_MS    8000   /* max wait for the closed app to exit */
+#define AR_GONE_WAIT_MS   15000   /* max wait for its sandbox to disappear */
+#define AR_GONE_STABLE        3   /* consecutive "no sandbox" checks required */
+#define AR_SETTLE_MS       1500   /* extra quiet time after the sandbox is gone */
+#define AR_LAUNCH_TRIES       2
+#define AR_LAUNCH_RETRY_MS 3000
+#define AR_UP_WAIT_MS     20000   /* max wait for the relaunched process */
+#define AR_TOTAL_MS       60000   /* overall deadline for the whole sequence */
+
+#define AR_TOAST_MANUAL "ps5apple: patch ready - close & reopen Apple Music."
+#define AR_TOAST_OPEN   "ps5apple: patch ready - open Apple Music to sign in."
+
 /* kinfo_proc field offsets (FreeBSD amd64 layout, as used by BackPork) */
 #define KI_OFF_STRUCTSIZE 0
 #define KI_OFF_PID        72
@@ -103,6 +124,29 @@ typedef struct app_info {
 } app_info_t;
 
 int sceKernelGetAppInfo(pid_t pid, app_info_t *info);
+
+/* libSceSystemService / libSceUserService (no SDK header, declared by hand;
+ * -lSceSystemService -lSceUserService). Used only by the first-run
+ * auto-restart: a clean ShellCore-side close of the staging run, then a normal
+ * launch of the title.
+ *
+ * The launch needs a non-NULL argv and a non-NULL zeroed launch context whose
+ * user_id is the real foreground user; a NULL in either slot is rejected with
+ * 0x80940005 (invalid argument), and user_id 0 must never be passed. Layout
+ * and usage follow ps5-payload-dev/websrv (src/ps5/sys.c, GPL-3.0). */
+typedef struct app_launch_ctx {
+  uint32_t structsize;
+  uint32_t user_id;
+  uint32_t app_opt;
+  uint64_t crash_report;
+  uint32_t check_flag;
+} app_launch_ctx_t;
+
+int sceLncUtilKillApp(uint32_t appId);
+int sceUserServiceInitialize(void *);
+int sceUserServiceGetForegroundUser(uint32_t *user_id);
+int sceSystemServiceLaunchApp(const char *title_id, char **argv,
+                              app_launch_ctx_t *ctx);
 
 /* forward declarations */
 static pid_t find_app_pid(void);
@@ -120,6 +164,8 @@ static int   g_kq_started = 0;      /* kqueue thread launched once */
 static pid_t g_no_mount_pid = -1;   /* app instance we staged for: never mount
                                        it (already read stock launcher.js) and
                                        never re-stage it */
+static int   g_ar_used = 0;         /* auto-restart latch: set once before the
+                                       thread is spawned, never cleared */
 
 /* ---- logging ---------------------------------------------------------- */
 
@@ -373,6 +419,29 @@ resolve_sb(char *sb, size_t sbsz) {
   }
   closedir(d);
   return (sb[0] != '\0') ? 0 : -1;
+}
+
+/* 1 if any /mnt/sandbox/PPSA03622_* entry exists. Errs on the side of "exists"
+ * when the scan itself fails, so callers never treat an unknown as "gone". */
+static int
+sandbox_exists(void) {
+  DIR *d = opendir(SANDBOX_ROOT);
+  if (!d) {
+    return 1;
+  }
+  const char *pref = TITLE "_";
+  size_t preflen = strlen(pref);
+  int found = 0;
+
+  struct dirent *de;
+  while ((de = readdir(d)) != NULL) {
+    if (strncmp(de->d_name, pref, preflen) == 0) {
+      found = 1;
+      break;
+    }
+  }
+  closedir(d);
+  return found;
 }
 
 static int
@@ -1015,6 +1084,375 @@ start_kqueue_once(void) {
   }
 }
 
+/* ---- hands-off first run (auto close + relaunch) ----------------------
+ * The first launch after install only STAGES the overlay; that run already
+ * read the stock launcher.js and stays unpatched. Instead of asking the user
+ * to close and reopen Apple Music, close it and relaunch it here.
+ *
+ * Why closing the staging run is safe: it is never mounted (g_no_mount_pid
+ * keeps both launch paths off it), so there is no overlay on its app0 for
+ * ShellCore's ProcessTerm to trip on. The guards below re-prove that right
+ * before the close, and this code never mounts or unmounts anything itself:
+ * the relaunched process is an ordinary launch, mounted and NOTE_EXIT-armed
+ * by the existing kqueue/poll path. A run that HAS an overlay mounted is
+ * never auto-closed (normal patched runs never reach the staging branch). */
+
+typedef struct {
+  pid_t    pid;      /* the staging run: the only pid this ever targets */
+  uint32_t app_id;
+  char     sb[1024];
+} ar_args_t;
+
+static long long
+now_ms(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (long long)ts.tv_sec * 1000LL + (long long)(ts.tv_nsec / 1000000L);
+}
+
+static void
+sleep_ms(long long ms) {
+  if (ms <= 0) {
+    return;
+  }
+  struct timespec ts = { (time_t)(ms / 1000), (long)(ms % 1000) * 1000 * 1000 };
+  nanosleep(&ts, NULL);
+}
+
+/* budget for one step: its own cap, clipped to what is left of the deadline */
+static long long
+ar_budget(long long deadline, long long cap) {
+  long long left = deadline - now_ms();
+  if (left < 0) {
+    left = 0;
+  }
+  return (left < cap) ? left : cap;
+}
+
+/* 1 if pid is a live process of our title; *app_id receives its app id */
+static int
+pid_is_title(pid_t pid, uint32_t *app_id) {
+  app_info_t info;
+  memset(&info, 0, sizeof info);
+  if (pid <= 0 || sceKernelGetAppInfo(pid, &info) != 0) {
+    return 0;
+  }
+  if (strncmp(info.title_id, TITLE, 9) != 0) {
+    return 0;
+  }
+  *app_id = info.app_id;
+  return 1;
+}
+
+/* 1 if OUR overlay is mounted anywhere at all (any sandbox, any index) */
+static int
+overlay_mounted_anywhere(void) {
+  struct statfs *m = NULL;
+  int n = snapshot_mounts(&m);
+  int found = 0;
+  for (int i = 0; i < n; i++) {
+    if (strcmp(m[i].f_mntfromname, OVERLAY) == 0) {
+      found = 1;
+      break;
+    }
+  }
+  free(m);
+  return found;
+}
+
+/* 1 if the marker records an auto-restart already done for THIS build */
+static int
+ar_marker_current(void) {
+  char buf[sizeof(PATCHED_SHA256)];
+  size_t want = sizeof(PATCHED_SHA256) - 1;
+  int fd = open(AUTORESTART_MARKER, O_RDONLY);
+  if (fd < 0) {
+    return 0;
+  }
+  ssize_t r = read(fd, buf, want);
+  close(fd);
+  return r == (ssize_t)want && memcmp(buf, PATCHED_SHA256, want) == 0;
+}
+
+/* 0 if the marker is durably written, -1 otherwise */
+static int
+ar_write_marker(void) {
+  size_t len = strlen(PATCHED_SHA256) + 1;
+  int fd = open(AUTORESTART_MARKER, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+  if (fd < 0) {
+    return -1;
+  }
+  ssize_t w = write(fd, PATCHED_SHA256 "\n", len);
+  int c = close(fd);
+  return (w == (ssize_t)len && c == 0) ? 0 : -1;
+}
+
+/* G0 (minus the in-memory latch): feature on, not opted out, not done yet */
+static int
+ar_enabled(void) {
+  if (!AUTO_RESTART) {
+    return 0;
+  }
+  if (access(AUTORESTART_DISABLE, F_OK) == 0) {
+    return 0;
+  }
+  return !ar_marker_current();
+}
+
+/* G2/G3/G4: 1 only if it is safe to close <pid> right now -- it is still the
+ * live, never-mounted staging run of our title and no overlay is mounted on
+ * its app0 (statfs) or anywhere else. Takes g_lock briefly; no blocking calls
+ * are made while it is held. */
+static int
+ar_safe_to_close(pid_t pid, uint32_t app_id, const char *sb) {
+  pthread_mutex_lock(&g_lock);
+  int ok = (g_mounted == 0 && g_no_mount_pid == pid);
+  pthread_mutex_unlock(&g_lock);
+  if (!ok) {
+    return 0;
+  }
+  if (overlay_mounted_on(sb) || overlay_mounted_anywhere()) {
+    return 0;
+  }
+  /* same pid AND same app id: rules out a recycled pid */
+  uint32_t id = 0;
+  if (!proc_alive(pid) || !pid_is_title(pid, &id) || id != app_id) {
+    return 0;
+  }
+  return 1;
+}
+
+/* wait up to ms for pid to exit; 1 if it is gone */
+static int
+ar_wait_dead(pid_t pid, long long ms) {
+  long long end = now_ms() + ms;
+  for (;;) {
+    if (!proc_alive(pid)) {
+      return 1;
+    }
+    if (now_ms() >= end) {
+      return 0;
+    }
+    sleep_ms(100);
+  }
+}
+
+/* One-shot, detached. Holds g_lock only for scalar reads/writes, never across
+ * a sleep, a kill/launch call, or notify(). */
+static void *
+autorestart_thread(void *arg) {
+  ar_args_t *a = (ar_args_t *)arg;
+  pid_t pid = a->pid;
+  uint32_t app_id = a->app_id;
+  char sb[1024];
+  snprintf(sb, sizeof sb, "%s", a->sb);
+  free(a);
+
+  long long deadline = now_ms() + AR_TOTAL_MS;
+
+  vlog("autorestart: begin (staging pid %d, app_id 0x%08x)", (int)pid,
+       (unsigned)app_id);
+  notify("ps5apple: patch ready - restarting Apple Music...");
+  sleep_ms(AR_PRECLOSE_MS);
+
+  /* 1. re-check the guards immediately before the close */
+  if (!ar_safe_to_close(pid, app_id, sb)) {
+    if (!proc_alive(pid)) {
+      vlog("autorestart: staging pid %d already exited; not relaunching",
+           (int)pid);
+      notify(AR_TOAST_OPEN);
+    } else {
+      vlog("autorestart: guards no longer hold for pid %d; manual flow",
+           (int)pid);
+      notify(AR_TOAST_MANUAL);
+    }
+    return NULL;
+  }
+
+  /* 2. CLOSE. The marker goes down FIRST so a crash or reload from here on can
+   * never lead to a second automatic close for this build. */
+  if (ar_write_marker() != 0) {
+    vlog("autorestart: cannot write %s (errno=%d); manual flow",
+         AUTORESTART_MARKER, errno);
+    notify(AR_TOAST_MANUAL);
+    return NULL;
+  }
+  int kr = sceLncUtilKillApp(app_id);
+  vlog("autorestart: sceLncUtilKillApp(0x%08x) ret=0x%08x", (unsigned)app_id,
+       (unsigned)kr);
+  int dead = (kr == 0)
+           ? ar_wait_dead(pid, ar_budget(deadline, AR_KILL_WAIT_MS))
+           : !proc_alive(pid);
+  if (!dead && AUTO_RESTART_SIGKILL_FALLBACK &&
+      ar_safe_to_close(pid, app_id, sb)) {
+    vlog("autorestart: LNC close did not end pid %d; SIGKILL fallback",
+         (int)pid);
+    kill(pid, SIGKILL);
+    dead = ar_wait_dead(pid, ar_budget(deadline, AR_KILL_WAIT_MS));
+  }
+  if (!dead) {
+    vlog("autorestart: pid %d still alive after close; manual flow", (int)pid);
+    notify(AR_TOAST_MANUAL);
+    return NULL;
+  }
+  vlog("autorestart: staging pid %d exited", (int)pid);
+
+  /* 4. the staging run is confirmed dead: drop the no-mount guard so the
+   * relaunch is not blocked from mounting if the pid number is reused. */
+  pthread_mutex_lock(&g_lock);
+  if (g_no_mount_pid == pid) {
+    g_no_mount_pid = -1;
+  }
+  pthread_mutex_unlock(&g_lock);
+
+  /* 3. WAIT_GONE. The process being dead is not enough: ShellCore is still
+   * tearing its sandbox down. Relaunching now could have the launch path
+   * resolve and mount onto that dying sandbox, i.e. a mount racing
+   * ProcessTerm -- the exact console-crash condition. So relaunch only after
+   * no PPSA03622 sandbox has existed for several consecutive checks, plus a
+   * settle delay. On timeout, do NOT relaunch. */
+  long long gone_end = now_ms() + ar_budget(deadline, AR_GONE_WAIT_MS);
+  int stable = 0;
+  while (stable < AR_GONE_STABLE && now_ms() < gone_end) {
+    stable = sandbox_exists() ? 0 : stable + 1;
+    if (stable < AR_GONE_STABLE) {
+      sleep_ms(200);
+    }
+  }
+  if (stable < AR_GONE_STABLE) {
+    pid_t np = find_app_pid();
+    if (np > 0 && np != pid) {
+      vlog("autorestart: app reopened by hand (pid %d); done", (int)np);
+    } else {
+      vlog("autorestart: sandbox still present after %d ms; not relaunching",
+           AR_GONE_WAIT_MS);
+      notify(AR_TOAST_OPEN);
+    }
+    return NULL;
+  }
+  sleep_ms(AR_SETTLE_MS);
+
+  /* 5. LAUNCH. Retry only while nothing of the title exists yet, so a launch
+   * that is merely slow to appear is never doubled. */
+  int launched = 0;
+  for (int i = 0; i < AR_LAUNCH_TRIES && !launched; i++) {
+    if (i > 0) {
+      sleep_ms(ar_budget(deadline, AR_LAUNCH_RETRY_MS));
+      if (sandbox_exists()) {
+        vlog("autorestart: title is coming up; not retrying the launch");
+        launched = 1;
+        break;
+      }
+    }
+    /* the launch context must carry the real foreground user; never launch
+     * with user_id 0 */
+    app_launch_ctx_t ctx = {0};
+    char *argv[1] = {NULL};
+    uint32_t uid = 0;
+    int ur = sceUserServiceGetForegroundUser(&uid);
+    if (ur != 0 || uid == 0) {
+      vlog("autorestart: sceUserServiceGetForegroundUser ret=0x%08x uid=%u; "
+           "not launching", (unsigned)ur, (unsigned)uid);
+      break;
+    }
+    ctx.user_id = uid;
+    int lr = sceSystemServiceLaunchApp(TITLE, argv, &ctx);
+    vlog("autorestart: sceSystemServiceLaunchApp(%s) try %d uid=%u ret=0x%08x",
+         TITLE, i + 1, (unsigned)uid, (unsigned)lr);
+    /* on success the call returns the launched app's id (a positive int),
+     * not 0; errors are negative (e.g. 0x80940005) */
+    if (lr >= 0) {
+      launched = 1;
+    }
+  }
+  if (!launched && !sandbox_exists()) {
+    vlog("autorestart: launch failed; manual open");
+    notify(AR_TOAST_OPEN);
+    return NULL;
+  }
+
+  /* 6. WAIT_UP. From here it is a normal launch: the kqueue/poll path mounts
+   * it, arms NOTE_EXIT and posts the "patch active" toast. Nothing is mounted
+   * or unmounted from this thread. */
+  long long up_end = now_ms() + ar_budget(deadline, AR_UP_WAIT_MS);
+  for (;;) {
+    pid_t np = find_app_pid();
+    if (np > 0 && np != pid) {
+      vlog("autorestart: relaunched as pid %d; handing over to the launch path",
+           (int)np);
+      return NULL;
+    }
+    if (now_ms() >= up_end) {
+      break;
+    }
+    sleep_ms(200);
+  }
+  vlog("autorestart: no new app process appeared; manual open");
+  notify("ps5apple: open Apple Music to sign in.");
+  return NULL;
+}
+
+/* Called from the poll loop right after a successful first-run staging of
+ * <pid>'s sandbox. Either starts the one-shot auto-restart or posts the toast
+ * for the manual flow. Must be called WITHOUT g_lock held. */
+static void
+autorestart_or_prompt(pid_t pid, const char *sb) {
+  /* G0: off / opted out / already done for this build -> old manual flow */
+  if (!ar_enabled()) {
+    notify("ps5apple: patch ready. CLOSE Apple Music, then open it "
+           "again to sign in.");
+    return;
+  }
+
+  /* G2: the user closed the app while we staged -> never auto-launch */
+  if (!proc_alive(pid)) {
+    vlog("autorestart: app exited during staging; not relaunching");
+    notify(AR_TOAST_OPEN);
+    return;
+  }
+
+  /* G1 (staged this tick) + app id of the staging run */
+  uint32_t app_id = 0;
+  if (!overlay_complete() || !pid_is_title(pid, &app_id) || app_id == 0) {
+    vlog("autorestart: cannot identify staging pid %d; manual flow", (int)pid);
+    notify(AR_TOAST_MANUAL);
+    return;
+  }
+
+  /* G4: statfs hard check, outside the lock */
+  int clear = !overlay_mounted_on(sb) && !overlay_mounted_anywhere();
+
+  ar_args_t *a = (ar_args_t *)malloc(sizeof *a);
+  if (a) {
+    a->pid = pid;
+    a->app_id = app_id;
+    snprintf(a->sb, sizeof a->sb, "%s", sb);
+  }
+
+  /* G0 latch + G2 + G3 under the lock; the latch is taken here, before the
+   * thread exists, so there is at most one auto-restart per watcher process */
+  pthread_mutex_lock(&g_lock);
+  int go = (a != NULL && clear && !g_ar_used && g_mounted == 0 &&
+            g_no_mount_pid == pid);
+  if (go) {
+    g_ar_used = 1;
+  }
+  pthread_mutex_unlock(&g_lock);
+
+  if (go) {
+    pthread_t th;
+    if (pthread_create(&th, NULL, autorestart_thread, a) == 0) {
+      pthread_detach(th);
+      return;
+    }
+    vlog("autorestart: pthread_create failed; manual flow");
+  } else {
+    vlog("autorestart: guards not met for pid %d; manual flow", (int)pid);
+  }
+  free(a);
+  notify(AR_TOAST_MANUAL);
+}
+
 /* ---- resident poll loop (runs in main thread, never returns) ---------- */
 
 static void
@@ -1080,8 +1518,9 @@ poll_loop(void) {
               notify("ps5apple: setting up patch (first run, ~15s). Please wait...");
               stage_overlay(sb);
               if (overlay_complete()) {
-                notify("ps5apple: patch ready. CLOSE Apple Music, then open it "
-                       "again to sign in.");
+                /* first-run staging just finished: auto close + relaunch, or
+                 * the manual close+reopen toast if that is off / not safe */
+                autorestart_or_prompt(cur_app, sb);
               } else if (!g_stage_blocked) {
                 notify("ps5apple: patch setup failed - see log. Reload the "
                        "payload to retry.");
@@ -1158,8 +1597,18 @@ main(void) {
     notify("ps5apple ready. Open Apple Music - the first run sets up the patch.");
   }
 
+  /* a freshly started watcher never resumes an in-flight auto-restart */
+  if (access(AUTORESTART_MARKER, F_OK) == 0) {
+    vlog("autorestart: marker %s present (%s this build)", AUTORESTART_MARKER,
+         ar_marker_current() ? "already done for" : "from a different build than");
+  }
+
   /* release any overlay left mounted from a previous run with no live app */
   cleanup_stale_mounts();
+
+  /* once, for the auto-restart's foreground-user lookup */
+  int ur = sceUserServiceInitialize(0);
+  vlog("sceUserServiceInitialize ret=0x%08x", (unsigned)ur);
 
   /* resident: this never returns */
   poll_loop();
