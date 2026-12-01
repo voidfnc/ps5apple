@@ -736,6 +736,158 @@ than assuming a layout, and `overlay_mounted_on` checks the live mount via `stat
 No 12.00-specific hardcoding to fix; the residual cross-fw risk (mount-geometry *behavior*, the
 launch-context ABI) is already guarded and only confirmable per-fw on hardware.
 
+### C. No-phone setup — on-TV cookie-jar read (R2 passed 2026-12-01)
+
+The lightest possible setup is one where the owner does not need a phone at all: the
+payload opens the PS5 system web browser directly at `https://music.apple.com`, the owner
+signs in on the TV, and the payload lifts `media-user-token` out of the PS5 web-view's
+on-disk cookie store. R2 — the make-or-break test — passed; R5 (actual Apple sign-in)
+is still unverified.
+
+**What the on-TV browser actually is.** `sceSystemServiceLaunchWebBrowser(uri, 0)` opens
+a **restricted web card** (SceCdlgApp / `NPXS40093`), not a full browser. The user sees
+the page plus a *close card* button and *page information*. No address bar, no bookmarks.
+That blocks any on-device-bookmarklet trick — the only hook left is reading cookies the
+card writes to disk.
+
+**The cookie store.** On the test console the WebKit shell jar is at
+
+```text
+/user/home/<uid>/webkit/shell/NKCookie.jar.db
+                                              -wal
+                                              -shm
+```
+
+SQLite WAL mode, **mode 0644** (readable by the elevated payload), long-lived writer =
+**SceNKNetworkProcess** (`NPXS40087`, started at boot, keeps the handle open across the
+whole card lifecycle). Table layout, as it is on 12.00 — discover at runtime because
+nothing stops Sony from renaming on a future fw:
+
+```sql
+CREATE TABLE Cookie (
+  name TEXT NOT NULL, value TEXT, domain TEXT NOT NULL, path TEXT NOT NULL,
+  expires INTEGER NOT NULL, size INTEGER NOT NULL, session INTEGER NOT NULL,
+  httponly INTEGER NOT NULL DEFAULT 0, secure INTEGER NOT NULL DEFAULT 0,
+  lastupdated INTEGER NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(name, domain, path))
+```
+
+Extraction query (match by NAME only — never read the value except to write seed.json):
+
+```sql
+SELECT value FROM Cookie
+ WHERE name='media-user-token'
+   AND domain LIKE '%apple.com%'
+ LIMIT 1;
+```
+
+The jar is nullfs/bind-mounted into every system app that uses WebKit, including the
+card host NPXS40093 — so card writes land on the real on-disk path and survive the
+card's sandbox being torn down.
+
+**R2 proof (2026-12-01, fw 12.00).** A temporary `Set-Cookie: r2test=hello; Path=/`
+header was attached to the watcher's own `/status` endpoint (which the live wizard card
+polls every two seconds). After ~15 s the shell jar's `-wal` grew from 0 → 428 KB and a
+SQLite WAL-mode read found exactly one row: `name='r2test'`, `path='/'`, `session=0`
+(persistent). It survived the card close. The patch was reverted before commit; the
+clean watcher is back to the stock `/status`. Details and the exact bytes are in
+`run-logs/progress-2026-12-01-cookie-jar-r2.md` (outside this repo).
+
+**Open end (R5 — the only remaining make-or-break for this path).** On 12.00 we
+confirmed: card persists HTTP cookies to the shell jar; the file is readable; the data
+survives card close. **Not yet verified**: that the card can navigate to and sign in on
+`https://music.apple.com`, and that Apple's cookie is actually named `media-user-token`
+with a matchable `.apple.com` domain on this console. That requires the owner's real
+sign-in on the TV; by rule we match the row by NAME ONLY and never read or log `value`
+during recon.
+
+**Implementation (shipped 2026-12-01, R5-gated for user-facing reality).**
+
+The reader lives at `payload/src/cookie_jar.{c,h}` and uses a vendored SQLite 3.45.1
+amalgamation at `payload/src/third_party/sqlite3/` (public domain, trimmed with
+`SQLITE_OMIT_*` flags; see that dir's README). Shape:
+
+1. **Active-user discovery** — `cj_active_uid()` calls `sceUserServiceInitialize(0)` then
+   `sceUserServiceGetForegroundUser(&uid)` and renders the 32-bit uid as lowercase hex
+   (that's the `/user/home/<hex>/` directory name). Fallback: scan the hex directories
+   in `/user/home/` and pick the lexically-latest one that has a `username.dat`. Verified
+   end-to-end against a known foreground user on fw 12.00.
+2. **Jar path** — `cj_jar_path()` builds `/user/home/<uid>/webkit/shell/NKCookie.jar.db`.
+3. **WAL-aware read** — `cj_read_mut()` opens the jar with
+   `file:...?mode=ro` via `sqlite3_open_v2(SQLITE_OPEN_READONLY|SQLITE_OPEN_URI|SQLITE_OPEN_NOMUTEX)`
+   so SQLite reads `-wal` and `-shm` beside the main file; the writer
+   (SceNKNetworkProcess) stays live and uncheckpoint is fine. The query is strictly
+   `SELECT value FROM Cookie WHERE name='media-user-token' AND domain LIKE '%apple.com%' ORDER BY lastupdated DESC LIMIT 1`.
+   Match is BY NAME ONLY; the value is written straight into `seed.json` and never logged.
+4. **Watcher integration** — the main poll loop (`ps5apple.c::poll_loop`) calls
+   `try_cookie_jar_mut()` every N ticks while Apple Music is alive, the wizard card is up,
+   and no `seed.json` exists. On a hit it feeds the value through the same
+   `on_seed_captured()` path the phone flow uses, so seed writing, staging invalidation and
+   the *token imported* toast are shared with zero divergence. The stack buffer holding the
+   cookie value is scrubbed with `memset(0)` before the function returns.
+5. **Wizard entry point** — `payload/src/wizard_html.c` grows a *Sign in on this TV instead*
+   button beneath the QR. Click → `location.href='https://music.apple.com'` replaces the
+   wizard page with Apple's site in the same card (no extra server endpoints needed, no
+   restart). The owner signs in on the TV with the controller, closes the card themselves,
+   and the next poll tick captures the token.
+6. **Fallback stays unconditional** — the phone path (QR, iOS Shortcut, desktop bookmarklet,
+   paste-the-token) is unchanged. A failed or skipped TV sign-in degrades silently to the
+   phone flow; the jar poll finds nothing and loops.
+
+Smoke-tested on fw 12.00: `cj_read_mut_auto` correctly identifies the active profile's uid,
+opens the jar with WAL/SHM, finds the earlier R2 probe cookie (`r2test`), reports zero rows
+for `media-user-token` (expected until R5), and never prints or logs any value. The
+clean watcher ELF (3.9 MB, with SQLite bundled) deploys and runs without crashes;
+`sceUserServiceInitialize ret=0x00000000` in the watcher log.
+
+**R5 end-to-end result (2026-12-01, fw 12.00).**
+
+Confirmed on the real owner's Apple account:
+
+- Clicking *Sign in on this TV instead* set `location.href='https://music.apple.com'` and
+  the same restricted card navigated across origins without being refused — JS-driven
+  cross-origin navigation ✅.
+- Apple sign-in on the TV (controller + on-screen keyboard + 2FA) completed; after card
+  close, the next ~2 s poll tick captured `media-user-token` straight from the shell jar:
+
+  ```
+  [11:22:02] cookie-jar: captured media-user-token (len=246)
+  [11:22:02] on_seed: token captured (mut_len=246) -> seed.json
+  ```
+
+  Length 246 matches the user's known MUT size from the phone flow; the value was
+  written to `/data/ps5apple/seed.json` (0600) and never logged.
+
+- Apple's `media-user-token` is HttpOnly+Secure; it landed in the shell jar fine, so
+  those flags don't block persistence through the nullfs bind ✅.
+
+**Mid-session staging race (fixed 2026-12-01).**
+
+After the first R5 capture, staging + autorestart never fired; the poll loop stayed at
+`alive=1 staged=0 mounted=0`. Root cause: when Apple Music launches without a seed the
+watcher records its pid in `g_no_mount_pid` as a "stage once, never mount this run"
+guard. The phone flow is safe because the owner reopens Apple Music after seeding (new
+pid clears the guard); the on-TV flow captures the seed while the SAME AM session is
+still alive, so `cur_app != g_no_mount_pid` stays false forever. Fix: `on_seed_captured`
+now also clears `g_no_mount_pid = -1` under `g_lock` alongside the existing stage/autorestart
+marker unlink and `g_stage_blocked = 0` reset. The staging + autorestart branch then
+fires on the next poll tick, stages the overlay against the live app, closes it via
+`sceLncUtilKillApp`, waits for the sandbox to clear, and relaunches via
+`sceSystemServiceLaunchApp` with the foreground user — the new pid gets the nullfs
+mount with `NOTE_EXIT` armed and boots patched.
+
+**Remaining before community release.**
+
+- Confirm staging + autorestart + patched boot end-to-end after the fix on a real device
+  (in progress — fresh watcher deployed, log watcher armed).
+- Light telemetry in the `source` field of `seed.json` so future readers can tell
+  TV-captured vs phone-captured seeds apart (today both write `"source": "phone-browser"`).
+
+**Non-goals for this track.** The phone/QR wizard stays unconditional — a design-level
+fallback for the owner who can't or doesn't want to sign into Apple on a shared TV, and
+a safety net if the card ever refuses an Apple origin on a future fw. The on-TV
+cookie-jar read is an ADDITION to the phone-first flow, not a replacement.
+
 ## Wide firmware support (research 2026-11-30; detail run-logs/am-probe/)
 
 The scene moved to **Relapse** (released Sep 2026): a WebKit→kernel chain covering **fw 7.00–13.60**

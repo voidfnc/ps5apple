@@ -22,6 +22,19 @@ capture server (phone-first token setup), the on-console seed-driven patch gener
   for the four `launcher.js` / `Metrics.js` edits, driven by `seed.json`. Byte-identical to the
   Python reference (verified in `tests/test_seed_patch.c`).
 - `src/sha256.{c,h}` — self-contained SHA-256 (no external crypto library).
+- `src/cookie_jar.{c,h}` — optional **no-phone** setup path. Reads the owner's
+  `media-user-token` directly out of the PS5 WebKit shell cookie jar (SQLite WAL mode,
+  `/user/home/<uid>/webkit/shell/NKCookie.jar.db`) after an on-TV Apple sign-in in the
+  restricted web card. The watcher's poll loop invokes `cj_read_mut_auto()` every ~2 s while
+  the setup wizard is up and no seed exists; on hit, feeds the value through the same
+  `on_seed_captured()` path the phone flow uses. Match is BY NAME ONLY
+  (`name='media-user-token'`, `domain LIKE '%apple.com%'`); the value is never logged, only
+  written to `/data/ps5apple/seed.json` (0600). Foreground user is resolved via
+  `sceUserServiceGetForegroundUser`.
+- `src/third_party/sqlite3/` — vendored SQLite 3.45.1 amalgamation (public domain; used by
+  `cookie_jar.c` for WAL-aware read). Compiled with trimming flags that disable load-extension,
+  authorization, progress callbacks, shared-cache, deprecated APIs and trace to keep the ELF
+  small. See `third_party/sqlite3/README.md`.
 - `src/amunmount.c` — emergency unmount helper (a separate tiny ELF), for clearing a mount if
   the main watcher ever dies holding one.
 
@@ -47,6 +60,15 @@ capture server (phone-first token setup), the on-console seed-driven patch gener
    carrying the foreground user, so the first-time user never has to close and reopen by hand.
 7. Posts PS5 system toasts at each stage: setup URL, token imported, staging, patch active,
    errors, and a manual close-and-reopen prompt as fallback.
+8. **No-phone capture (companion path).** While the setup wizard is up and no seed has been
+   captured, the poll loop reads the PS5 WebKit shell cookie jar (SQLite WAL mode, read-only)
+   every ~2 s via `cookie_jar.c`. The wizard page shows a "Sign in on this TV instead" button
+   that navigates the card to `https://music.apple.com`; the owner signs in with the controller,
+   Apple sets its session cookie on `.apple.com`, and the next poll tick lifts the
+   `media-user-token` out of the jar and feeds it to `on_seed_captured()` exactly like the
+   phone path. The jar is bind-mounted into the card's sandbox, world-readable (0644), and
+   writes survive card close (verified on fw 12.00; the sign-in half is experimental until
+   R5 is confirmed with a real Apple account).
 
 Staging **gates on the installed `launcher.js` hash** (`SP_LAUNCHER_ORIG_SHA`) — it refuses to
 touch a build whose SHA-256 is not the expected original, so an app update cannot be silently

@@ -67,6 +67,9 @@
 #include "sha256.h"
 #include "http_server.h"
 #include "seed_patch.h"
+#include "cookie_jar.h"
+
+static void try_cookie_jar_mut(void);
 
 /* ---- configuration ---------------------------------------------------- */
 
@@ -1744,6 +1747,16 @@ poll_loop(void) {
             g_wizard_opened = 1;
             launch_wizard_on_tv();
           }
+          /* Companion no-phone capture: while the wizard is up on the TV and
+           * no seed has been written, poll the PS5's WebKit shell cookie jar
+           * for an Apple `media-user-token`. If the owner taps "Sign in on
+           * this TV" (wizard button -> music.apple.com in the same card) and
+           * signs into their Apple ID, Apple's own set-cookie lands in the
+           * shared shell jar via a nullfs/bind mount, and we can lift it
+           * directly. If they use the phone path instead, this is a cheap
+           * no-op (the poll finds nothing and loops). Guards: the phone flow
+           * may have created seed.json between loop ticks; re-check here. */
+          try_cookie_jar_mut();
           if (!overlay_complete()) {
             if (!g_stage_blocked && cur_app != nomount0) {
               pthread_mutex_lock(&g_lock);
@@ -1836,6 +1849,50 @@ discover_lan_ip(char *out, size_t cap) {
   return inet_ntop(AF_INET, &local.sin_addr, out, (socklen_t)cap) ? 0 : -1;
 }
 
+/* Forward decl: on_seed_captured owns seed.json writes and the "token
+ * imported" toast; the cookie-jar path reuses it exactly. */
+static void on_seed_captured(const char *mut, const char *storefront,
+                             const char *user_id);
+
+/* Cookie-jar helper (no-phone setup path). Opens the PS5 WebKit shell cookie
+ * jar read-only, looks for a cookie NAMED media-user-token on apple.com. On
+ * hit, feeds the value through on_seed_captured(), which owns the atomic
+ * seed.json write + toast. Rate-limited to avoid every-second SQLite opens:
+ * only the first poll tick in `CJ_POLL_EVERY_TICKS` actually queries. The MUT
+ * buffer is scrubbed before this function returns.
+ *
+ * SECURITY: the value is a live Apple credential. It is passed to
+ * on_seed_captured (which writes it to /data/ps5apple/seed.json 0600) and
+ * never leaves this function in any other form. We log only metadata (length). */
+#define CJ_POLL_EVERY_TICKS 2   /* 1 Hz poll * 2 = 0.5 Hz effective (2 s) */
+
+static void
+try_cookie_jar_mut(void) {
+  static int ticks = 0;
+  if (++ticks < CJ_POLL_EVERY_TICKS) return;
+  ticks = 0;
+
+  /* Guard: a seed may have landed via the phone POST /seed between loop
+   * iterations. Don't overwrite a good file with a stale read. */
+  if (path_exists(SEED_PATH)) return;
+
+  /* 2KB is plenty for an Apple MUT (typical ~256 chars). An oversize value
+   * gets refused by the reader rather than silently truncated. */
+  char mut[2048];
+  int n = cj_read_mut_auto(mut, sizeof mut);
+
+  if (n <= 0) {
+    /* n == 0: not found yet; n < 0: error. Both are "nothing to do" — the
+     * poll loop retries. Never log the value even on partial reads. */
+    memset(mut, 0, sizeof mut);
+    return;
+  }
+
+  vlog("cookie-jar: captured media-user-token (len=%d)", n);
+  on_seed_captured(mut, NULL, NULL);
+  memset(mut, 0, sizeof mut);  /* scrub the stack copy */
+}
+
 /* HTTP server callback. Runs on the HTTP thread with NO lock held. Writes
  * seed.json atomically, invalidates the stage/autorestart markers so the next
  * launch re-stages with the new seed, and toasts. NEVER logs the mut. */
@@ -1906,11 +1963,23 @@ on_seed_captured(const char *mut, const char *storefront, const char *user_id) {
 
   /* Invalidate any prior staging so the next launch picks up the new seed.
    * Also clear the autorestart marker so the auto-close+relaunch arms once
-   * for the new seed. Lock for the write-visible invariants. */
+   * for the new seed. Lock for the write-visible invariants.
+   *
+   * Clear g_no_mount_pid too. Rationale: when Apple Music launches without a
+   * seed, the poll loop records the app's pid in g_no_mount_pid as a
+   * "stage once, never mount this run" guard — the app already read the
+   * stock launcher.js, so mounting over its live sandbox is pointless and
+   * adds crash surface. That guard assumes the seed arrives on a LATER
+   * launch (new pid). The on-TV cookie-jar flow breaks that assumption: the
+   * owner signs in on the same Apple Music session, and the seed appears
+   * while the "no-mount" pid is still alive — so the staging/autorestart
+   * branch below never fires. Clearing g_no_mount_pid here lets the next
+   * poll tick stage against this very process and then autorestart it. */
   pthread_mutex_lock(&g_lock);
   unlink(STAGE_MARKER);
   unlink(AUTORESTART_MARKER);
   g_stage_blocked = 0;
+  g_no_mount_pid = -1;
   pthread_mutex_unlock(&g_lock);
 
   /* Metadata log only. mut length is informative, not the mut itself. */
