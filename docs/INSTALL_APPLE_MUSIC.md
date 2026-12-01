@@ -84,10 +84,20 @@ browser** — automated fetchers get "Verification failed." Pick one of the two 
 
 ### Route A — `fetchpkg-gui` (recommended, easiest on Windows)
 
-[`drakmor/fetchpkg-gui`](https://github.com/drakmor/fetchpkg-gui) opens the prosperopatches page in a
-real browser window, so you clear Turnstile once by hand; it then downloads the pieces from Sony's
-CDN and merges them for you. Point it at Apple Music `01.000.035` and let it finish — you end up with
-one merged `.pkg`. Most people should use this.
+[`drakmor/fetchpkg-gui`](https://github.com/drakmor/fetchpkg-gui) does the whole download-and-merge
+for you; the only thing you do by hand is clear one "I'm human" check. **Most people should use this.**
+
+1. **Download and run fetchpkg-gui** on your PC (grab the latest build from its
+   [GitHub page](https://github.com/drakmor/fetchpkg-gui)).
+2. **Find Apple Music** — search for title ID **`PPSA03622`** and select version **`01.000.035`**
+   (required firmware `12.00.00.43`). **Do not pick a newer build** — the patch only accepts
+   `01.000.035`.
+3. **Clear the one human check.** A prosperopatches page opens in a real browser window; complete the
+   **"I'm human" / Verify** box. That's the only manual step.
+4. **Let it finish.** It downloads the pieces straight from Sony's CDN and merges them. When it's
+   done you have **one merged `.pkg`** — that's the file you install in Step 2.
+
+That's the whole download. Skip Route B unless you'd rather do it by hand.
 
 ### Route B — download the pieces, merge with this repo's tool
 
@@ -114,6 +124,26 @@ one merged `.pkg`. Most people should use this.
    > The CRC pass is pure Python and runs at a few MB/s, so a ~130 MB package takes a little while —
    > that's normal. A CRC match proves the pieces are internally consistent, not that they're
    > authentic; authenticity is Sony's signature, which the console checks at install time.
+
+### Check you got the right file (optional)
+
+A byte-for-byte merge of `01.000.035` made with this repo's `merge_pkg.py` has this SHA-256:
+
+```
+f3fa04682b5c98f90ba3f295d218a0353955a4f6278caade98ee598104891613
+```
+
+Compare yours:
+
+```
+Get-FileHash AppleMusic-PPSA03622-01.000.035.pkg -Algorithm SHA256   # Windows PowerShell
+sha256sum AppleMusic-PPSA03622-01.000.035.pkg                        # Linux / macOS
+```
+
+If it matches, you have the exact package ps5apple was tested against. If you used **Route A**
+(fetchpkg-gui) the value can differ by harmless container padding — that's fine. However you got it,
+the real authenticity check is **Sony's own signature, which the console verifies at install**, so a
+file that reads `01.000.035` and installs cleanly is good to go.
 
 ✅ **Done with Step 1 when** you have one merged `.pkg` (plus, from Route B, its `.json` report).
 
