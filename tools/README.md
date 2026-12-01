@@ -7,8 +7,8 @@ Host-side helpers, run on a PC, never on the console.
   `PATCHED_SHA256` / `LAUNCHER_SIZE` to set in `payload/src/ps5apple.c`. Your token is written only
   into `out/`; never commit it.
 - **`merge_pkg.py`** — join a split retail package (main `.pkg` + `_sc.pkg` + `.crc`) into a single
-  installable `.pkg`, verifying every CRC32C block. Used once to obtain the app for a PSN-free
-  install; see `docs/PLAN.md`.
+  installable `.pkg`, verifying every CRC32C block. Used to obtain the app for a PSN-free install;
+  see [docs/INSTALL_APPLE_MUSIC.md](../docs/INSTALL_APPLE_MUSIC.md).
 
 Dumps are untrusted proprietary data: keep them in their own directory (`dumps/`, git-ignored) and
 pass paths as arguments — never run a tool from inside the dump directory. Run with `python -I` so

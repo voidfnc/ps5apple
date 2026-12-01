@@ -74,12 +74,11 @@ repeat steps 3–7. The overlay re-stages on the next launch.
 > button next to the QR. Tapping it navigates the same on-TV card to `music.apple.com`; sign in
 > with your controller, close the card, and the payload lifts your `media-user-token` straight
 > out of the PS5 WebKit cookie jar — same seed.json, same auto-restart — no phone, no
-> bookmarklet, no Shortcut. **Captured end-to-end on fw 12.00 against a real Apple Music
-> subscription (2026-12-01):** the card navigates to Apple, sign-in lands an HttpOnly+Secure
+> bookmarklet, no Shortcut. The card navigates to Apple, sign-in lands an HttpOnly+Secure
 > cookie that the payload reads with a SQLite WAL-aware query on
 > `/user/home/<uid>/webkit/shell/NKCookie.jar.db`, writes to `seed.json` (0600) and toasts
-> *token imported*. Design, security invariants and the on-screen flow are in
-> [docs/PLAN.md §C](docs/PLAN.md#c-no-phone-setup--on-tv-cookie-jar-read-r2-passed-2026-12-01).
+> *token imported*. How this works and the security invariants are in
+> [docs/PLAN.md §5](docs/PLAN.md#5-getting-your-token-onto-the-console).
 > The phone-first flow above stays supported; this track is additive and faster for owners
 > who prefer not to reach for a phone.
 
@@ -136,7 +135,7 @@ on a PC):
    and unmounts on exit via `kqueue` `NOTE_EXIT`. The patched byte is verified through the
    sandbox view before the overlay is trusted.
 
-Full detail and the reverse-engineering notes are in [docs/PLAN.md](docs/PLAN.md). The patch
+Full detail is in [docs/PLAN.md](docs/PLAN.md) (how it works). The patch
 logic lives in [payload/src/seed_patch.c](payload/src/seed_patch.c) and the capture server in
 [payload/src/http_server.c](payload/src/http_server.c).
 
@@ -252,4 +251,4 @@ the bundled [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator
 | `hashes/` | Known-good hashes of supported Apple Music app builds |
 | `tools/` | Host-side helpers: `build_patch.py` (build the patched frontend), `merge_pkg.py` (join a split retail package) |
 | `tests/` | Tests for the host-side tools |
-| `docs/` | Research notes and the plan |
+| `docs/` | How it works, the Apple Music install guide, and setup troubleshooting |

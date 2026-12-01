@@ -1,10 +1,13 @@
 > DRAFT — the phone→token→patch flow is confirmed end-to-end on hardware from a **desktop/laptop
-> browser**. Still open before publishing: a mobile-friendly capture path (iOS Safari blocks the
-> bookmarklet — see Known limitations). Set the version, date and SHA-256 values at release time.
+> browser**, and the on-TV sign-in flow is confirmed on hardware too. The iPhone path (iOS Shortcut)
+> is host-validated against the console endpoint but still needs an on-device end-to-end run. Before
+> publishing: fill the **release date** and the two **SHA-256** values from the release build of
+> `ps5apple.elf` / `amunmount.elf` (they can only come from the built binaries).
 
 # ps5apple v0.1.0 (first public release)
 
-<!-- Version number and date are placeholders; set both at release time. -->
+<!-- Set the date below and the two SHA-256 values in Downloads from the release build. -->
+_Released: &lt;DATE&gt;_
 
 ## What it is
 
