@@ -84,6 +84,12 @@ Both files can also be built from source with the
   01.000.035, console signed out of PSN.
 - Overlay delivery, safe unmount on app exit, and the automatic first-run restart: validated
   on-console.
+- Setup surfaces (the setup page, its QR code, `/qrcode.min.js`, the on-TV wizard, and the
+  iOS-Shortcut JSON endpoint): validated on-console (fw 12.00). On first launch — before any token
+  is captured — the watcher **opens the setup wizard on the TV by itself**, in the PS5's own system
+  browser, so the QR and live status are on-screen without hunting for a URL. Confirmed on hardware:
+  the browser-launch call returned success, fired once, applied no overlay mount, and left the
+  kernel log free of any abort.
 - Phone-first token capture (setup page, bookmarklet, on-console patch generation from the
   captured token): **validated end-to-end on fw 12.00 from a desktop/laptop browser** — bookmarklet
   imports the token, Apple Music stages, restarts itself, and signs in with the owner's Apple ID.

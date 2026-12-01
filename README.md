@@ -55,6 +55,11 @@ phone (or any other device with a modern browser) on the same network as the con
 8. Open Apple Music on the PS5. The first launch stages the overlay, auto-closes, and reopens
    patched; you sign in to your library and the subscription is recognised.
 
+> **On-TV setup, too.** If you open Apple Music before you've captured a token, the payload opens a
+> full-screen setup **wizard on your TV** (in the PS5's own web browser) with a big QR code and a
+> live status line — so you can set up from the couch without finding the URL by hand. Scan the QR
+> with your phone, do steps 5–7, and the wizard flips to "Token received"; then open Apple Music.
+
 Re-seeding (every ~180 days when the token expires, or any time you want to switch accounts):
 repeat steps 3–7. The overlay re-stages on the next launch.
 

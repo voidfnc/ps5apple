@@ -707,26 +707,28 @@ surface, not an overlay on the live `app0`.
   the right URL, the poll drives the transition.
 - **"Must see before proceeding"** is enforced in our own logic (the app isn't usable until the
   token lands and we re-stage), not by a modal — the system browser is not modal.
-- **Next increment (not built):** the watcher opens the wizard after the first Apple Music close
-  (`sceSystemServiceLaunchWebBrowser("http://<ip>:19210/wizard", 0)`); and richer live phase status
-  (`waiting → staging → ready`) via a watcher-set shared variable the HTTP server's `/status`
-  reports (the server runs as a watcher thread, so no IPC needed). The one real unknown is how the
-  browser launch behaves right after Apple Music closes (focus; whether it trips the NOTE_EXIT
-  teardown) — needs an on-console test on .28 with klog watched for `abort`.
-- **On-screen status ladder (increment order):** (1) richer **updating toast** via
-  `sceNotificationSend` with `sceKernelSendNotificationRequest` fallback; (2) a **DeepLink action
-  button** on that toast that opens the wizard; (3) the **wizard** itself (built). See the firmware
-  note below for why (1) is a fallback-gated optional, not the base.
-- **Deliberately NOT built blind (queued for one on-console validation pass on .28):** the updating
-  toast (1+2) and the watcher's wizard-auto-open. Their correctness is only confirmable on hardware
-  — whether the `sceNotificationSend` JSON template actually renders and overwrites, and whether
-  `sceSystemServiceLaunchWebBrowser` behaves right after Apple Music closes (focus; NOTE_EXIT). The
-  toast also carries a wide-fw question (an undocumented symbol's behavior across firmwares), so the
-  build choice — hard-link `-lSceNotification` like the SDK sample (the lib is core/universal) vs
-  runtime `dlsym` via `<dlfcn.h>` (present in the SDK) for strict safety — is settled during that
-  pass, not guessed. Building them blind in the crash-sensitive watcher would cut against wide-fw
-  safety, so they wait for a deploy. The wizard PAGE is built and host-validated; only the launch
-  and live-phase wiring remain.
+- **Watcher wizard-auto-open — BUILT + ON-CONSOLE VALIDATED (2026-12-01, .28, fw 12.00):** when
+  Apple Music launches with no token yet, the poll loop calls
+  `sceSystemServiceLaunchWebBrowser("http://<ip>:19210/wizard", 0)` once (a `g_wizard_opened`
+  one-shot latch). Minimal + additive: declared the symbol by hand (prototype from the SDK
+  `samples/browser/main.c`: `int sceSystemServiceLaunchWebBrowser(const char*, void*)`), stored the
+  LAN IP discovered in `main()`, gated on `!overlay_complete() && !g_wizard_opened &&
+  !path_exists(SEED_PATH)`. It never touches the overlay/mount path, so it adds no teardown surface.
+  Links against the already-present `-lSceSystemService`. **Validated via a reversible first-run
+  simulation** (token + `app0_overlay` + `autorestart.done` moved aside with a verified SHA-256
+  backup, then restored byte-identical): the watcher logged
+  `wizard: sceSystemServiceLaunchWebBrowser(...) ret=0x00000000`, fired exactly once, the stage step
+  refused safely (no seed), `mounted=0` throughout, and **klog showed 0 aborts** across open + AM
+  launch + AM close + restore. The browser-after-close focus question is moot here: the trigger is
+  on AM *launch* (system UI up), not close.
+- **Richer live phase status (not built, optional):** `waiting → staging → ready` via a watcher-set
+  shared variable the HTTP server's `/status` reports (the server runs as a watcher thread, so no
+  IPC needed). The current two states (waiting ⇄ token received) already drive the wizard correctly.
+- **Updating toast — DROPPED (not merely deferred).** It was never a user ask; it is the one piece
+  that pulls in the richer `sceNotificationSend`/`libSceNotification` overwrite API, whose
+  cross-firmware behavior is the biggest wide-fw symbol risk, and the current
+  `sceKernelSendNotificationRequest` toasts (libkernel, universal) are already validated and good.
+  Trading validated wide-fw safety for a cosmetic single-line update is a bad deal; not building it.
 
 **Code audit (2026-11-30):** the watcher's sandbox/mount handling is already the FW-defensive shape
 the research called for — `resolve_sandbox` scans `/mnt/sandbox/PPSA03622_*` (highest index) rather
@@ -754,9 +756,13 @@ framing — we should not pin ourselves to 12.00 in claims.
      the `0x80940005`-on-NULL-ctx behavior) is reverse-engineered; guard it and fall back to the
      manual "close & reopen" toast on any non-success return — which we already do.
 - **Notifications:** `sceKernelSendNotificationRequest` (libkernel, what we use) is the **universal
-  base**; `sceNotificationSend`/libSceNotification is **undocumented in the homebrew corpus** and its
-  overwrite behavior is unverified off-12.00. So the updating toast uses `sceNotificationSend` only
-  as a **dlsym-gated optional with the libkernel call as fallback** — never the base.
+  base** and is validated on-console. `sceNotificationSend`/libSceNotification is **undocumented in
+  the homebrew corpus** and its overwrite behavior is unverified off-12.00 — which is exactly why the
+  "updating toast" idea was **dropped** (see §B.2): keeping the universal libkernel call is the
+  wide-fw-safe choice, and a cosmetic single-line-overwrite toast is not worth the symbol risk.
+- **Browser launch:** `sceSystemServiceLaunchWebBrowser` (libSceSystemService) is used for the
+  wizard auto-open and returned `0x0` on 12.00; it is a core system-service symbol in the same lib as
+  `sceSystemServiceLaunchApp`, so it is expected to be as FW-portable as the rest of the ELF.
 
 **The app-version pivot (the make-or-break):** Apple Music app versions map to a **minimum** FW
 (.035→12.00, .036→12.40, .037→12.70, .038→13.00, .039→14.00), and PlayStation's required-FW is a

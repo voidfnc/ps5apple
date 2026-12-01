@@ -157,6 +157,7 @@ int sceUserServiceInitialize(void *);
 int sceUserServiceGetForegroundUser(uint32_t *user_id);
 int sceSystemServiceLaunchApp(const char *title_id, char **argv,
                               app_launch_ctx_t *ctx);
+int sceSystemServiceLaunchWebBrowser(const char *uri, void *opt);
 
 /* forward declarations */
 static pid_t find_app_pid(void);
@@ -176,6 +177,8 @@ static pid_t g_no_mount_pid = -1;   /* app instance we staged for: never mount
                                        never re-stage it */
 static int   g_ar_used = 0;         /* auto-restart latch: set once before the
                                        thread is spawned, never cleared */
+static char  g_lan_ip[32] = {0};    /* our LAN IP, discovered once in main() */
+static int   g_wizard_opened = 0;   /* first-run wizard-on-TV one-shot latch */
 
 /* ---- logging ---------------------------------------------------------- */
 
@@ -1658,6 +1661,23 @@ autorestart_or_prompt(pid_t pid, const char *sb) {
   notify(AR_TOAST_MANUAL);
 }
 
+/* Put the setup wizard on the TV in the PS5 system browser. Used on first run
+ * (no token yet) so the owner sees the big QR + live status on-screen instead
+ * of having to find the LAN URL by hand. Backgrounds the foreground app; it
+ * never touches the overlay/mount path, so it adds no teardown surface. */
+static void
+launch_wizard_on_tv(void) {
+  if (g_lan_ip[0] == '\0') {
+    vlog("wizard: LAN IP unknown; not opening system browser");
+    return;
+  }
+  char url[96];
+  snprintf(url, sizeof url, "http://%s:%d/wizard", g_lan_ip, HTTP_PORT);
+  int r = sceSystemServiceLaunchWebBrowser(url, 0);
+  vlog("wizard: sceSystemServiceLaunchWebBrowser(%s) ret=0x%08x", url,
+       (unsigned)r);
+}
+
 /* ---- resident poll loop (runs in main thread, never returns) ---------- */
 
 static void
@@ -1715,6 +1735,15 @@ poll_loop(void) {
       if (alive) {
         char sb[1024];
         if (resolve_sb(sb, sizeof sb) == 0) {
+          /* First run, no token captured yet: the app can't be patched until
+           * the owner seeds it. Put our setup wizard on the TV (once) so the
+           * QR + live status are on-screen. Staging below still refuses safely
+           * and posts the setup-URL toast as a fallback. */
+          if (!overlay_complete() && !g_wizard_opened &&
+              !path_exists(SEED_PATH)) {
+            g_wizard_opened = 1;
+            launch_wizard_on_tv();
+          }
           if (!overlay_complete()) {
             if (!g_stage_blocked && cur_app != nomount0) {
               pthread_mutex_lock(&g_lock);
@@ -1945,6 +1974,7 @@ main(void) {
     http_server_get_nonce(nonce);
     char ip[32];
     if (discover_lan_ip(ip, sizeof ip) == 0) {
+      snprintf(g_lan_ip, sizeof g_lan_ip, "%s", ip);  /* for the wizard URL */
       vlog("http server: http://%s:%d/#code=%s", ip, HTTP_PORT, nonce);
       if (!has_seed) {
         notify("ps5apple setup: open http://%s:%d/#code=%s on your phone.",
