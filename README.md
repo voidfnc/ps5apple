@@ -2,6 +2,13 @@
 
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/E4E029CR36) [![Discord](https://img.shields.io/badge/Discord-Join%20the%20server-5865F2?logo=discord&logoColor=white)](https://discord.gg/rcNfF5AvMn)
 
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=5G2wvGw3Yjk">
+    <img src="https://img.youtube.com/vi/5G2wvGw3Yjk/maxresdefault.jpg" alt="ps5apple — setup and demo video" width="640">
+  </a>
+</p>
+<p align="center">▶ <a href="https://www.youtube.com/watch?v=5G2wvGw3Yjk"><b>Watch the setup &amp; demo video</b></a></p>
+
 Apple Music on a PlayStation 5 that is signed out of PlayStation Network — using **your own**
 Apple ID and **your own** paid Apple Music subscription.
 
