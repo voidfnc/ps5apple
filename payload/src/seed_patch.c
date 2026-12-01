@@ -219,6 +219,40 @@ sp_count(const uint8_t *hay, size_t hay_len, const char *needle, size_t nlen,
   return count;
 }
 
+/* Read-only diagnostic probe: count our anchor strings in the installed files.
+ * Emits only counts/offsets of OUR OWN strings; never copies or returns a byte
+ * of the caller's buffers, never allocates, never mutates. See sp_probe_t. */
+void
+sp_probe(const uint8_t *launcher, size_t launcher_sz,
+         const uint8_t *metrics, size_t metrics_sz, sp_probe_t *out) {
+  if (!out) {
+    return;
+  }
+  memset(out, 0, sizeof *out);
+
+  if (launcher && launcher_sz) {
+    out->flip_count = sp_count(launcher, launcher_sz, FLIP_FIND,
+                               sizeof FLIP_FIND - 1, &out->flip_off);
+    out->flip_patched_count = sp_count(launcher, launcher_sz, FLIP_REPL,
+                                       sizeof FLIP_REPL - 1, NULL);
+    out->seed_anchor_count = sp_count(launcher, launcher_sz, SEED_ANCHOR,
+                                      sizeof SEED_ANCHOR - 1,
+                                      &out->seed_anchor_off);
+    out->issub_count = sp_count(launcher, launcher_sz, ISSUB_FIND,
+                                sizeof ISSUB_FIND - 1, &out->issub_off);
+    out->issub_patched_count = sp_count(launcher, launcher_sz, ISSUB_REPL,
+                                        sizeof ISSUB_REPL - 1, NULL);
+    out->diag_marker_count = sp_count(launcher, launcher_sz, DIAG_MARKER,
+                                      sizeof DIAG_MARKER - 1, NULL);
+  }
+  if (metrics && metrics_sz) {
+    out->metrics_count = sp_count(metrics, metrics_sz, METRICS_FIND,
+                                  sizeof METRICS_FIND - 1, &out->metrics_off);
+    out->metrics_patched_count = sp_count(metrics, metrics_sz, METRICS_REPL,
+                                          sizeof METRICS_REPL - 1, NULL);
+  }
+}
+
 /*
  * Python: `if data.count(find) != 1: die(...)` then
  *         `data.replace(find, repl, 1)`.

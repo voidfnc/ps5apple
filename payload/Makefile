@@ -20,7 +20,7 @@ UNMOUNT_ELF := amunmount.elf
 SRCS        := src/ps5apple.c src/sha256.c \
                src/http_server.c src/setup_html.c src/success_html.c \
                src/wizard_html.c src/qrcode_js.c src/seed_patch.c \
-               src/cookie_jar.c
+               src/cookie_jar.c src/diag.c src/diag_html.c
 
 CFLAGS := -Wall -Wextra -O2 -g
 LDLIBS := -lpthread -lSceSystemService -lSceUserService
@@ -50,7 +50,8 @@ $(SQLITE_OBJ): $(SQLITE_SRC)
 	$(CC) $(SQLITE_CFLAGS) -c -o $@ $<
 
 $(ELF): $(SRCS) $(SQLITE_OBJ) \
-        src/sha256.h src/http_server.h src/seed_patch.h src/cookie_jar.h
+        src/sha256.h src/http_server.h src/seed_patch.h src/cookie_jar.h \
+        src/diag.h
 	$(CC) $(CFLAGS) -o $@ $(SRCS) $(SQLITE_OBJ) $(LDLIBS)
 
 $(UNMOUNT_ELF): src/amunmount.c

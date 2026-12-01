@@ -68,6 +68,7 @@
 #include "http_server.h"
 #include "seed_patch.h"
 #include "cookie_jar.h"
+#include "diag.h"
 
 static void try_cookie_jar_mut(void);
 
@@ -86,9 +87,16 @@ static void try_cookie_jar_mut(void);
 #define SEED_TMP       DATA_DIR "/seed.json.tmp"
 #define STAGE_MARKER   OVERLAY "/.staged"
 
+#define PS5APPLE_VERSION "0.1.0"
+#define DIAG_DIR       DATA_DIR "/diag"
+#define DIAG_LATEST    DIAG_DIR "/latest.txt"
+#define DIAG_TMP       DIAG_DIR "/latest.txt.tmp"
+
 #define HTTP_PORT      19210
 
-#define ORIG_SHA256    "bcc6c3efe9ac5e983a2f6b93774860243064ad8939fc5fac99c484ed4911cf60"
+/* The expected stock-01.000.035 launcher.js SHA-256 has ONE source of truth:
+ * SP_LAUNCHER_ORIG_SHA in seed_patch.c (declared in seed_patch.h). The hash gate
+ * below uses it directly so the gate and sp_build_launcher can never disagree. */
 #define PATCH_OFF      17530L
 #define PATCH_BYTE     0x30
 /* Metrics.js carries a one-token null-guard that fixes a boot-time TypeError.
@@ -165,6 +173,9 @@ int sceSystemServiceLaunchWebBrowser(const char *uri, void *opt);
 /* forward declarations */
 static pid_t find_app_pid(void);
 static int   proc_alive(pid_t pid);
+static void  write_diag_report(const char *reason, const char *code,
+                               const char *sb);
+static void  launch_diag_on_tv(void);
 
 /* ---- shared state ----------------------------------------------------- */
 
@@ -182,6 +193,7 @@ static int   g_ar_used = 0;         /* auto-restart latch: set once before the
                                        thread is spawned, never cleared */
 static char  g_lan_ip[32] = {0};    /* our LAN IP, discovered once in main() */
 static int   g_wizard_opened = 0;   /* first-run wizard-on-TV one-shot latch */
+static int   g_diag_opened = 0;     /* diagnostics-on-TV one-shot latch (per load) */
 
 /* ---- logging ---------------------------------------------------------- */
 
@@ -596,11 +608,19 @@ stage_overlay(const char *sb) {
     vlog("stage: cannot hash %s (errno=%d); will retry", srclauncher, errno);
     return;
   }
-  if (strcmp(hex, ORIG_SHA256) != 0) {
+  if (strcmp(hex, SP_LAUNCHER_ORIG_SHA) != 0) {
     vlog("stage: installed launcher.js sha256=%s does not match expected "
          "original; refusing to stage (app version differs)", hex);
     g_stage_blocked = 1;
-    notify("ps5apple: Apple Music version not recognized - patch not applied.");
+    write_diag_report("hash_gate", "E_SHA_UNKNOWN", sb);
+    if (g_lan_ip[0]) {
+      notify("ps5apple: patch not applied (version not recognized). "
+             "Report: http://%s:%d/diagnostics", g_lan_ip, HTTP_PORT);
+    } else {
+      notify("ps5apple: patch not applied (version not recognized). "
+             "Diagnostics at %s", DIAG_LATEST);
+    }
+    launch_diag_on_tv();
     return;
   }
 
@@ -1681,6 +1701,277 @@ launch_wizard_on_tv(void) {
        (unsigned)r);
 }
 
+/* Put the diagnostics page on the TV (once per payload load) so, after a patch
+ * failure, the owner sees the report + QR without finding the URL by hand.
+ * Never touches the overlay/mount path. */
+static void
+launch_diag_on_tv(void) {
+  if (g_diag_opened || g_lan_ip[0] == '\0') {
+    return;
+  }
+  g_diag_opened = 1;
+  char url[96];
+  snprintf(url, sizeof url, "http://%s:%d/diagnostics", g_lan_ip, HTTP_PORT);
+  int r = sceSystemServiceLaunchWebBrowser(url, 0);
+  vlog("diag: sceSystemServiceLaunchWebBrowser(%s) ret=0x%08x", url,
+       (unsigned)r);
+}
+
+/* ---- diagnostic report (privacy-scrubbed; see diag.c) ----------------- */
+
+static void
+sha_hex_mem(const uint8_t *b, size_t n, char out[65]) {
+  amp_sha256_ctx c;
+  uint8_t d[32];
+  static const char H[] = "0123456789abcdef";
+  amp_sha256_init(&c);
+  amp_sha256_update(&c, b, n);
+  amp_sha256_final(&c, d);
+  for (int i = 0; i < 32; i++) {
+    out[i * 2] = H[d[i] >> 4];
+    out[i * 2 + 1] = H[d[i] & 15];
+  }
+  out[64] = '\0';
+}
+
+/* Read a whole file into a fresh buffer (<= cap). Caller frees. NULL on any
+ * error or oversize. */
+static uint8_t *
+read_file_alloc(const char *path, size_t cap, size_t *outsz) {
+  int fd = open(path, O_RDONLY);
+  if (fd < 0) {
+    return NULL;
+  }
+  struct stat st;
+  if (fstat(fd, &st) != 0 || st.st_size <= 0 || (uint64_t)st.st_size > cap) {
+    close(fd);
+    return NULL;
+  }
+  size_t sz = (size_t)st.st_size;
+  uint8_t *buf = (uint8_t *)malloc(sz);
+  if (!buf) {
+    close(fd);
+    return NULL;
+  }
+  size_t got = 0;
+  while (got < sz) {
+    ssize_t r = read(fd, buf + got, sz - got);
+    if (r <= 0) {
+      break;
+    }
+    got += (size_t)r;
+  }
+  close(fd);
+  if (got != sz) {
+    free(buf);
+    return NULL;
+  }
+  *outsz = sz;
+  return buf;
+}
+
+/* Gather facts and write the privacy-scrubbed diagnostic report to DIAG_LATEST
+ * (atomic tmp+rename). `sb` is the app sandbox (may be NULL if the app is not
+ * running); when present we read the installed launcher.js / Metrics.js to
+ * fingerprint them and run the read-only anchor probe. Never writes a token:
+ * diag_build() self-checks the result and refuses (stub) if anything leaks. */
+static void
+write_diag_report(const char *reason, const char *code, const char *sb) {
+  diag_facts_t f;
+  char fstype[32] = "unknown";
+  uint8_t *lb = NULL, *mb = NULL;
+  size_t lsz = 0, msz = 0;
+
+  memset(&f, 0, sizeof f);
+  f.reason = reason;
+  f.failure_code = code;
+  f.payload_version = PS5APPLE_VERSION;
+  f.title_id = TITLE;
+  f.expected_launcher_sha256 = SP_LAUNCHER_ORIG_SHA;
+  f.expected_launcher_size = (long long)SP_LAUNCHER_ORIG_SIZE;
+  f.expected_metrics_size = (long long)SP_METRICS_ORIG_SIZE;
+  f.fw = "unknown";
+  f.app_version = "unknown";
+  f.launcher_size = -1;
+  f.metrics_size = -1;
+  f.launcher_flip_byte = -1;
+  f.launcher_src = "na";
+  f.seed_mode = -1;
+  f.seed_expired = -1;
+  f.app0_fstype = fstype;
+
+  int mounted = sb ? (overlay_mounted_on(sb) ? 1 : 0) : 0;
+  if (sb) {
+    char lpath[1216], mpath[1216], app0[1216];
+    struct statfs stf;
+    snprintf(lpath, sizeof lpath, "%s/app0/app/launcher.js", sb);
+    snprintf(mpath, sizeof mpath, "%s/app0/app/Metrics.js", sb);
+    lb = read_file_alloc(lpath, 4u * 1024 * 1024, &lsz);
+    mb = read_file_alloc(mpath, 1u * 1024 * 1024, &msz);
+
+    /* Metrics.js carries no owner data even when patched (only the null-guard),
+     * so fingerprint it directly. */
+    if (mb) {
+      f.metrics_present = 1;
+      f.metrics_size = (long long)msz;
+      sha_hex_mem(mb, msz, f.metrics_sha);
+    }
+
+    /* The launcher at app0 may be OUR patched overlay, which carries the token
+     * and the account UUID -- its SHA / size / offsets would be an account
+     * correlator and a token-length oracle. NEVER fingerprint a patched
+     * launcher. Detect patched-ness by the mount and by our own patched anchor
+     * forms (reliable across app versions; a raw byte at a fixed offset is not,
+     * since the offset is meaningless in a different build). On the normal
+     * hash-gate case the installed launcher is an unknown STOCK build -- not
+     * mounted, no patched anchors -- so it is fingerprinted as intended. */
+    if (lb) {
+      f.launcher_present = 1;
+    }
+    sp_probe_t lp;
+    memset(&lp, 0, sizeof lp);
+    if (lb) {
+      sp_probe(lb, lsz, NULL, 0, &lp);
+    }
+    /* "We patched it" means OUR find-form anchor is GONE (we replaced the one
+     * supportsFirstPartyAuth(){return!1} with ...!0), not merely that a !0 form
+     * is present: the stock 01.000.035 bundle NATURALLY contains one
+     * supportsFirstPartyAuth(){return!0} (a second, always-true instance), so
+     * flip_patched_count is already 1 on an unpatched file. The reliable signal
+     * is flip_count==0 (the find-form we replace is absent). Same for isSubscribed.
+     * (Validated on hardware 2026-12-01: stock flip_count=1/flip_patched=1;
+     * patched flip_count=0/flip_patched=2.) */
+    int launcher_patched = mounted ||
+        (lp.flip_count == 0 && lp.flip_patched_count > 0) ||
+        (lp.issub_count == 0 && lp.issub_patched_count > 0) ||
+        lp.diag_marker_count;
+
+    /* INVARIANT: the SHA/size/flip/probe fields must all come from the SAME
+     * buffer, and that buffer must be token-free (stock live, or the harvested
+     * stock original). Never mix a probe of one buffer with a hash of another
+     * -- R5 in diag.c is the backstop if this is ever violated. */
+    if (lb && !launcher_patched) {
+      /* stock (possibly unknown-version) launcher: safe to fingerprint */
+      f.launcher_src = "live";
+      f.launcher_size = (long long)lsz;
+      sha_hex_mem(lb, lsz, f.launcher_sha);
+      if (lsz > (size_t)PATCH_OFF) {
+        f.launcher_flip_byte = lb[PATCH_OFF];
+      }
+      sp_probe(lb, lsz, mb, msz, &f.probe);
+      f.have_probe = 1;
+      f.launcher_diag_marker = (int)f.probe.diag_marker_count;
+    } else {
+      /* patched or unreadable live launcher: fall back to the stock harvested
+       * original (token-free) if we have it; otherwise probe Metrics only. The
+       * fingerprint_src marker tells triage this SHA is the harvested original,
+       * not the live installed build. */
+      size_t osz = 0;
+      uint8_t *ob = read_file_alloc(ORIG_LAUNCHER, 4u * 1024 * 1024, &osz);
+      if (ob) {
+        f.launcher_present = 1;
+        f.launcher_src = "harvested";
+        f.launcher_size = (long long)osz;
+        sha_hex_mem(ob, osz, f.launcher_sha);
+        if (osz > (size_t)PATCH_OFF) {
+          f.launcher_flip_byte = ob[PATCH_OFF];
+        }
+        sp_probe(ob, osz, mb, msz, &f.probe);
+        f.have_probe = 1;
+        f.launcher_diag_marker = (int)f.probe.diag_marker_count;
+        /* wipe before free, for parity with lb (defensive; ob is stock) */
+        { volatile uint8_t *v = (volatile uint8_t *)ob; size_t k = osz;
+          while (k--) { *v++ = 0; } }
+        free(ob);
+      } else {
+        f.launcher_src = "none";
+        if (mb) {
+          sp_probe(NULL, 0, mb, msz, &f.probe);
+          f.have_probe = 1;
+        }
+      }
+    }
+
+    f.overlay_staged = overlay_complete() ? 1 : 0;
+    f.app0_is_ours = mounted;
+    snprintf(app0, sizeof app0, "%s/app0", sb);
+    if (statfs(app0, &stf) == 0) {
+      snprintf(fstype, sizeof fstype, "%s", stf.f_fstypename);
+    }
+  } else {
+    f.overlay_staged = overlay_complete() ? 1 : 0;
+  }
+
+  f.seed_present = path_exists(SEED_PATH) ? 1 : 0;
+  if (f.seed_present) {
+    struct stat sst;
+    char mut[SP_MUT_MAX + 1], sfb[SP_STOREFRONT_MAX + 1];
+    char uidb[SP_USERID_MAX + 1], cab[SP_CAPTURED_AT_MAX + 1];
+    if (stat(SEED_PATH, &sst) == 0) {
+      f.seed_mode = (int)(sst.st_mode & 07777);
+    }
+    if (sp_load_seed(SEED_PATH, mut, sfb, uidb, cab) == 0 && mut[0]) {
+      size_t ml = strlen(mut);
+      f.seed_parse_ok = 1;
+      f.seed_len_bucket = ml < 128 ? 1 : ml < 256 ? 2 : ml < 512 ? 3 : 4;
+      f.seed_default_storefront = (strcmp(sfb, "143441-1,29") == 0) ? 1 : 0;
+      f.seed_default_userid = (strcmp(uidb, "UserId_1") == 0) ? 1 : 0;
+    }
+    /* wipe the seed scratch (held the token) */
+    { volatile char *v = (volatile char *)mut; size_t k = sizeof mut; while (k--) *v++ = 0; }
+    { volatile char *v = (volatile char *)sfb; size_t k = sizeof sfb; while (k--) *v++ = 0; }
+    { volatile char *v = (volatile char *)uidb; size_t k = sizeof uidb; while (k--) *v++ = 0; }
+    { volatile char *v = (volatile char *)cab; size_t k = sizeof cab; while (k--) *v++ = 0; }
+  }
+
+  /* lb may be the patched launcher (token + account UUID); wipe before free. */
+  if (lb) {
+    volatile uint8_t *v = (volatile uint8_t *)lb;
+    size_t k = lsz;
+    while (k--) { *v++ = 0; }
+    free(lb);
+  }
+  if (mb) {
+    volatile uint8_t *v = (volatile uint8_t *)mb;
+    size_t k = msz;
+    while (k--) { *v++ = 0; }
+    free(mb);
+  }
+
+  char report[DIAG_MAX];
+  report[0] = '\0';
+  int rc = diag_build(&f, SEED_PATH, report, sizeof report);
+  if (rc <= 0) {
+    vlog("diag: build/self-check refused (rc=%d); writing stub", rc);
+  }
+  size_t rlen = (rc > 0) ? (size_t)rc : strlen(report);
+
+  mkdirs(DIAG_DIR);
+  int wfd = open(DIAG_TMP, O_CREAT | O_TRUNC | O_WRONLY | O_NOFOLLOW | O_NONBLOCK,
+                 0644);
+  if (wfd < 0) {
+    vlog("diag: cannot open %s (errno=%d)", DIAG_TMP, errno);
+    return;
+  }
+  size_t wrote = 0;
+  while (wrote < rlen) {
+    ssize_t w = write(wfd, report + wrote, rlen - wrote);
+    if (w <= 0) {
+      break;
+    }
+    wrote += (size_t)w;
+  }
+  fsync(wfd);
+  close(wfd);
+  if (wrote != rlen || rename(DIAG_TMP, DIAG_LATEST) != 0) {
+    vlog("diag: write/rename failed (wrote %zu/%zu errno=%d)", wrote, rlen,
+         errno);
+    unlink(DIAG_TMP);
+    return;
+  }
+  vlog("diag: wrote %s (%zu bytes, reason=%s)", DIAG_LATEST, rlen, reason);
+}
+
 /* ---- resident poll loop (runs in main thread, never returns) ---------- */
 
 static void
@@ -1769,8 +2060,15 @@ poll_loop(void) {
                  * the manual close+reopen toast if that is off / not safe */
                 autorestart_or_prompt(cur_app, sb);
               } else if (!g_stage_blocked) {
-                notify("ps5apple: patch setup failed - see log. Reload the "
-                       "payload to retry.");
+                write_diag_report("stage_io", "E_STAGE", sb);
+                if (g_lan_ip[0]) {
+                  notify("ps5apple: patch setup failed. Report: "
+                         "http://%s:%d/diagnostics", g_lan_ip, HTTP_PORT);
+                } else {
+                  notify("ps5apple: patch setup failed - see log. Reload the "
+                         "payload to retry.");
+                }
+                launch_diag_on_tv();
               }
             }
           } else if (cur_app != nomount0) {

@@ -90,6 +90,30 @@ int sp_load_seed(const char *path,
 // from the mut (sha256(mut) formatted as a UUIDv4-shape string).
 int sp_make_uuid(const char *mut, char out[37]);
 
+// Read-only anchor probe for the diagnostic report. Runs the same exactly-once
+// anchor counts sp_build_* enforce, but computes nothing secret, allocates
+// nothing, mutates nothing, and emits only COUNTS and OFFSETS of our own anchor
+// strings -- never any byte of the caller's buffers. Safe to run against an
+// UNKNOWN build (a different Apple Music version) to learn which anchors moved,
+// which is exactly the datum a per-version registry needs. Pass metrics=NULL to
+// probe only the launcher. Every field is 0 if its buffer is NULL/too small.
+typedef struct sp_probe {
+  // app/launcher.js
+  size_t flip_count,          flip_off;           // supportsFirstPartyAuth false-form
+  size_t flip_patched_count;                       // already-patched true-form
+  size_t seed_anchor_count,   seed_anchor_off;     // AMSKit storage-version anchor
+  size_t issub_count,         issub_off;           // isSubscribed find-form
+  size_t issub_patched_count;                       // isSubscribed patched-form
+  size_t diag_marker_count;                         // "ps5diag" (double-patch guard)
+  // app/Metrics.js
+  size_t metrics_count,       metrics_off;         // null-guard find-form
+  size_t metrics_patched_count;                     // null-guard patched-form
+} sp_probe_t;
+
+// Fill *out with anchor counts/offsets. Read-only; never logs or returns bytes.
+void sp_probe(const uint8_t *launcher, size_t launcher_sz,
+              const uint8_t *metrics, size_t metrics_sz, sp_probe_t *out);
+
 // Install a logger (printf-style). If never called, logs go to stderr.
 // IMPORTANT: ps5apple.c will wire this to its vlog(); callers MUST NOT pass the
 // mut or any other secret through here.
