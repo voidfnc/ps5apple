@@ -19,7 +19,7 @@ ELF         := ps5apple.elf
 UNMOUNT_ELF := amunmount.elf
 SRCS        := src/ps5apple.c src/sha256.c \
                src/http_server.c src/setup_html.c src/success_html.c \
-               src/qrcode_js.c src/seed_patch.c
+               src/wizard_html.c src/qrcode_js.c src/seed_patch.c
 
 CFLAGS := -Wall -Wextra -O2 -g
 LDLIBS := -lpthread -lSceSystemService -lSceUserService

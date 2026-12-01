@@ -104,6 +104,8 @@ extern const char   g_success_html[];
 extern const size_t g_success_html_size;
 extern const char   g_qrcode_js[];      /* embedded QR library (qrcode_js.c) */
 extern const size_t g_qrcode_js_size;
+extern const char   g_wizard_html[];     /* on-TV setup wizard (wizard_html.c) */
+extern const size_t g_wizard_html_size;
 
 /* ---- state (written once in http_server_start, then read-only) -------- */
 
@@ -736,6 +738,20 @@ handle_index(int fd, const char *host) {
   return 200;
 }
 
+/* The on-TV wizard. Like the setup page it embeds the nonce (in the QR it
+ * draws), so it is served non-CORS (cors=0) — its body must not be readable
+ * cross-origin. */
+static int
+handle_wizard(int fd, const char *host) {
+  ssize_t len = write_templated(-1, g_wizard_html, g_wizard_html_size, host,
+                                g_nonce);
+  if (send_head(fd, 200, "text/html; charset=utf-8", (size_t)len, 0,
+                NULL) == 0) {
+    write_templated(fd, g_wizard_html, g_wizard_html_size, host, g_nonce);
+  }
+  return 200;
+}
+
 static int
 handle_status(int fd) {
   int seeded = 0;
@@ -988,6 +1004,8 @@ serve(int fd, char *req) {
     code = 204;
   } else if (IS("GET", "/")) {
     code = handle_index(fd, host);
+  } else if (IS("GET", "/wizard")) {
+    code = handle_wizard(fd, host);
   } else if (IS("GET", "/success")) {
     code = send_body(fd, 200, "text/html; charset=utf-8", g_success_html,
                      g_success_html_size);
