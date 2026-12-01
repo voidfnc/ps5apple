@@ -688,3 +688,89 @@ Research detail and sources: `run-logs/am-probe/` (mobile-capture brief, 2026-11
   convenience the maintainer generates from a built Shortcut). Real-device run is the owner's to do.
 - **Not done:** the on-iPhone end-to-end run (needs the owner's device + the iCloud link the
   maintainer publishes). The MusicKit embed (3) remains an un-started gated experiment.
+
+### B.2 On-TV setup wizard (own HTTP page in the system browser)
+
+Toasts are transient; to give the owner a persistent, live status surface **on the TV**, the
+watcher serves a full-screen wizard page and opens it in the PS5's **own system browser**
+(`sceSystemServiceLaunchWebBrowser`, `-lSceSystemService` which we already link). Because it is
+**our own HTTP page**, none of the Apple Music WebView limits apply (no mixed-content, no native
+allowlist) — the system WebView reaching our `:19210` listener is normal (websrv does the same).
+It also **avoids the first-run overlay-mount crash path** entirely: the wizard is a separate
+surface, not an overlay on the live `app0`.
+
+- **BUILT + host-validated (2026-11-30, commit f7ace8a):** `payload/src/wizard_html.c` served at
+  `GET /wizard` (templated with `{{PS5_HOST}}`/`{{NONCE}}`, non-CORS). 10-foot layout: a big QR of
+  the phone setup URL (reuses the embedded QR lib), the three capture steps, and a status line that
+  polls `GET /status` and flips from "Waiting for your token…" to a "Token received — launch Apple
+  Music" panel (shows token validity days). Verified in a browser: both states render, QR encodes
+  the right URL, the poll drives the transition.
+- **"Must see before proceeding"** is enforced in our own logic (the app isn't usable until the
+  token lands and we re-stage), not by a modal — the system browser is not modal.
+- **Next increment (not built):** the watcher opens the wizard after the first Apple Music close
+  (`sceSystemServiceLaunchWebBrowser("http://<ip>:19210/wizard", 0)`); and richer live phase status
+  (`waiting → staging → ready`) via a watcher-set shared variable the HTTP server's `/status`
+  reports (the server runs as a watcher thread, so no IPC needed). The one real unknown is how the
+  browser launch behaves right after Apple Music closes (focus; whether it trips the NOTE_EXIT
+  teardown) — needs an on-console test on .28 with klog watched for `abort`.
+- **On-screen status ladder (increment order):** (1) richer **updating toast** via
+  `sceNotificationSend` with `sceKernelSendNotificationRequest` fallback; (2) a **DeepLink action
+  button** on that toast that opens the wizard; (3) the **wizard** itself (built). See the firmware
+  note below for why (1) is a fallback-gated optional, not the base.
+
+## Wide firmware support (research 2026-11-30; detail run-logs/am-probe/)
+
+The scene moved to **Relapse** (released Sep 2026): a WebKit→kernel chain covering **fw 7.00–13.60**
+(PS5, Slim, Pro), running etaHEN/Payload Manager/elfldr. **14.00+ is a hard ceiling (no public
+jailbreak).** So the real addressable window is **7.00–13.60**, far wider than our current "12.00"
+framing — we should not pin ourselves to 12.00 in claims.
+
+**What is / isn't firmware-dependent in our stack:**
+- **The ELF is largely FW-portable by construction.** The ps5-payload-dev SDK binds every `sceXxx`
+  at runtime via `dlsym` from libkernel, so **one prebuilt ELF** runs across the range — no per-fw
+  builds. (Verified on 12.00; the spotless lineage runs 9.60–13.60.)
+- **Two things may need per-fw *runtime code paths* (not per-fw binaries):**
+  1. **Sandbox/mount geometry** — the `/mnt/sandbox` layout and whether `app0` is nullfs-over-PFS
+     can differ across fw; our mount onto the live `app0` is the novel part and is only proven on
+     12.00. Mitigation: probe `/mnt/sandbox` + `statfs` at runtime and branch (our hardening already
+     uses statfs/adopt-don't-stack). **Confirmable only by a real mount test per fw band.**
+  2. **The hand-declared launch-context ABI** for `sceSystemServiceLaunchApp` (the `user_id` field,
+     the `0x80940005`-on-NULL-ctx behavior) is reverse-engineered; guard it and fall back to the
+     manual "close & reopen" toast on any non-success return — which we already do.
+- **Notifications:** `sceKernelSendNotificationRequest` (libkernel, what we use) is the **universal
+  base**; `sceNotificationSend`/libSceNotification is **undocumented in the homebrew corpus** and its
+  overwrite behavior is unverified off-12.00. So the updating toast uses `sceNotificationSend` only
+  as a **dlsym-gated optional with the libkernel call as fallback** — never the base.
+
+**The app-version pivot (the make-or-break):** Apple Music app versions map to a **minimum** FW
+(.035→12.00, .036→12.40, .037→12.70, .038→13.00, .039→14.00), and PlayStation's required-FW is a
+*floor*, not an exact match — so **01.000.035 should install and launch on higher firmware**, and
+**our existing patch applies unchanged** (the anchors target the app bundle, not the FW). If that
+holds, "wide FW support" means **"everyone installs 01.000.035 — one app version, one patch,
+7.00–13.60."** The caveat: a community-reported online media-app license check at **12.60+**
+(surfacing as **CE-100096-6**) *might* refuse an older app version on newer FW — unverified. **The
+one test that collapses the uncertainty: install 01.000.035 on a 12.70/13.xx jailbroken console and
+launch it.** (Our consoles are 12.00, so this needs a community tester or a higher-fw console.)
+
+**Patch portability across app versions:** the *named* anchors (`supportsFirstPartyAuth`,
+`isSubscribed`, AMSKit identifiers) are not minified and tend to survive point releases, but the
+*surrounding* minified bytes re-flow on every build — so a byte offset or a minified-local anchor
+breaks between versions. Strategy for supporting more app versions later: a **per-version registry
+keyed on the original bundle SHA-256**, each entry carrying its own anchor set (written against
+unminified names, each matching exactly once) + hash gate, so an unknown bundle is **refused, never
+corrupted**. Each new app version requires a **fresh dump + anchor re-validation** before it's
+declared supported; don't assume survival.
+
+**Recommended strategy:** (1) one prebuilt ELF for 7.00–13.60 (dlsym); (2) per-fw *runtime* branches
+only for sandbox geometry + the launch-context fallback; (3) toasts: libkernel base + optional
+`sceNotificationSend`; (4) default install target **01.000.035** for everyone; (5) keep the hash
+gate load-bearing; a version registry when a second dumped version exists.
+
+**Honest support matrix:** ELF loads 7.00–13.60 (**high confidence**); overlay/mount on 12.00
+(**verified**); overlay/mount on the rest of the range (**plausible, unverified** — geometry probe +
+real test needed); toasts across range (**medium-high**, overwrite unverified off-12.00); .035
+installs on fw ≥12.60 because req-FW is a minimum (**plausible, unverified** — the CE-100096-6 risk);
+patch applies unchanged to .035 on any fw *if .035 runs* (**high**); supporting .036–.039
+(**requires a per-version dump each**; .039 moot = needs 14.00 = no JB). **Open unknowns:** the exact
+CE-100096-6 trigger, whether kstuff-NG for 13.xx shipped (affects offline activation on 13.xx), and
+notification overwrite behavior off-12.00.
