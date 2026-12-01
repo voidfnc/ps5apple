@@ -670,3 +670,21 @@ evaluated the options; ranked best-first:
 **Recommended sequence:** ship the QR + documented desktop path now (2); add the iOS Shortcut as
 the iPhone fix (1); treat the MusicKit embed as an experiment gated on one desktop test (3).
 Research detail and sources: `run-logs/am-probe/` (mobile-capture brief, 2026-11-30).
+
+**STATUS — (1) iOS Shortcut + (2) QR BUILT and host-validated (2026-11-30).**
+- **QR on the setup page.** The embedded, offline QR library (`payload/src/qrcode_js.c`, the
+  MIT `qrcode-generator` served at `GET /qrcode.min.js`) renders a scannable QR of the setup URL
+  (`http://<ip>:19210/#code=<code>`) on a white tile; the page is now platform-aware (an
+  iPhone/iPad callout points to the Shortcut and the paste fallback and notes the bookmarklet is
+  blocked). Verified live in a browser: QR encodes the correct URL (29 modules), SVG renders,
+  iOS callout shows only on iOS.
+- **iOS Shortcut.** The `/seed` endpoint now returns `200 {"ok":true}` (and
+  `400 {"ok":false,"error":"nonce"|"token"}`) when the request sets `Accept: application/json`, so
+  an iOS Shortcut gets a clean result instead of the browser's 303/HTML; the browser form flow is
+  unchanged (still 303 → `/success`). Host-tested with curl: good POST → `{"ok":true}`, bad code →
+  `error:nonce`, bad token → `error:token`, browser POST → 303. The Shortcut itself (Run JavaScript
+  on Webpage reads the cookie → Get Contents of URL POSTs `nonce`+`mut`) is documented in
+  `docs/IOS_SHORTCUT.md` (build-it-yourself is the canonical path; an optional iCloud link is a
+  convenience the maintainer generates from a built Shortcut). Real-device run is the owner's to do.
+- **Not done:** the on-iPhone end-to-end run (needs the owner's device + the iCloud link the
+  maintainer publishes). The MusicKit embed (3) remains an un-started gated experiment.

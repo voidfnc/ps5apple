@@ -19,6 +19,9 @@
  *  3. curl -i -d "nonce=CODE&mut=$(printf 'A%.0s' $(seq 40))" http://IP:19210/seed -> 303 Location: /success
  *  4. curl -i http://IP:19210/success  -> 200 HTML; /status now seeded:true with expiresAt
  *  5. same POST with nonce=XXXXXX, with mut=bad%22x..., or with a 31-char mut -> 400 HTML each
+ *  5b. same good POST with 'Accept: application/json' -> 200 {"ok":true} (no
+ *      redirect); a bad code/token with that header -> 400 {"ok":false,"error":...}
+ *      (this is the iOS Shortcut path: it POSTs nonce+mut and reads the JSON)
  *  6. curl -i -X DELETE http://IP:19210/seed -> 403; with ?nonce=CODE -> 200 {"ok":true}, seed.json gone
  *  7. curl -i -X OPTIONS http://IP:19210/seed -> 204 + Access-Control-Allow-*; GET /nope -> 404
  *  8. curl -i -H 'Host: evil.example' http://IP:19210/ -> 400; a POST with a 5 KB body -> 413
@@ -99,6 +102,8 @@ extern const char   g_setup_html[];
 extern const size_t g_setup_html_size;
 extern const char   g_success_html[];
 extern const size_t g_success_html_size;
+extern const char   g_qrcode_js[];      /* embedded QR library (qrcode_js.c) */
+extern const size_t g_qrcode_js_size;
 
 /* ---- state (written once in http_server_start, then read-only) -------- */
 
@@ -515,6 +520,26 @@ send_page(int fd, int code, const char *title, const char *detail) {
   return send_body(fd, code, "text/html; charset=utf-8", page, (size_t)n);
 }
 
+/* A seed outcome, rendered for whichever client sent it: a JSON object for a
+ * programmatic client (an iOS Shortcut sends Accept: application/json), or the
+ * dark-theme HTML page for a browser form. err_key is a short stable token
+ * ("nonce"/"token"/...) so a Shortcut can tell a bad code from a bad token;
+ * title/detail are the human strings for the HTML page. Nothing from the
+ * request is echoed in either form. */
+static int
+seed_fail(int fd, int want_json, int code, const char *err_key,
+          const char *title, const char *detail) {
+  if (want_json) {
+    char j[96];
+    int n = snprintf(j, sizeof j, "{\"ok\":false,\"error\":\"%s\"}\n", err_key);
+    if (n <= 0 || (size_t)n >= sizeof j) {
+      return send_json(fd, code, "{\"ok\":false}\n");
+    }
+    return send_json(fd, code, j);
+  }
+  return send_page(fd, code, title, detail);
+}
+
 /* Emit `template` with {{PS5_HOST}} -> host and {{NONCE}} -> nonce. One pass
  * over the template, no allocation; literal runs are written straight from
  * the template. fd < 0 only measures. Returns the body length, -1 on a write
@@ -614,6 +639,25 @@ find_param(const char *s, size_t len, const char *key, size_t *vlen) {
   return NULL;
 }
 
+/* True if the request's Accept header lists application/json. An iOS Shortcut
+ * (or any programmatic client) sets this to get a JSON result instead of the
+ * browser HTML/redirect flow. Case-insensitive substring; vlen is small. */
+static int
+accepts_json(const char *req, const char *hdr_end) {
+  static const char WANT[] = "application/json";
+  size_t vlen = 0;
+  const char *v = find_header(req, hdr_end, "Accept", &vlen);
+  if (!v) {
+    return 0;
+  }
+  for (size_t i = 0; i + (sizeof WANT - 1) <= vlen; i++) {
+    if (strncasecmp(v + i, WANT, sizeof WANT - 1) == 0) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
 /* field state: 0 absent, 1 decoded, -1 present but malformed/oversized */
 typedef struct seed_form {
   char mut[MUT_MAX + MUT_SLACK + 1];
@@ -706,7 +750,7 @@ handle_status(int fd) {
 }
 
 static int
-handle_seed_post(int fd, const char *ctype, size_t ctype_len,
+handle_seed_post(int fd, int want_json, const char *ctype, size_t ctype_len,
                  const char *body, size_t body_len, const char **nonce_state) {
   static const char FORM_TYPE[] = "application/x-www-form-urlencoded";
   seed_form_t f;
@@ -714,7 +758,7 @@ handle_seed_post(int fd, const char *ctype, size_t ctype_len,
 
   if (!ctype || ctype_len < sizeof FORM_TYPE - 1 ||
       strncasecmp(ctype, FORM_TYPE, sizeof FORM_TYPE - 1) != 0) {
-    return send_page(fd, 400, "Token not saved",
+    return seed_fail(fd, want_json, 400, "content-type", "Token not saved",
                      "This address only accepts the setup form.");
   }
 
@@ -728,7 +772,7 @@ handle_seed_post(int fd, const char *ctype, size_t ctype_len,
             &f.userid_st);
 
   if (f.nonce_st != 1 || !nonce_matches(f.nonce, trim(f.nonce))) {
-    code = send_page(fd, 400, "Token not saved",
+    code = seed_fail(fd, want_json, 400, "nonce", "Token not saved",
         "The setup code is missing or wrong. Use the 6-character code from "
         "the PS5 notification. If you used the bookmark, save it again from "
         "the setup page: the code changes each time the payload is loaded.");
@@ -737,13 +781,13 @@ handle_seed_post(int fd, const char *ctype, size_t ctype_len,
   *nonce_state = "ok";
 
   if (f.mut_st == 0 || (f.mut_st == 1 && trim(f.mut) == 0)) {
-    code = send_page(fd, 400, "Token not saved",
+    code = seed_fail(fd, want_json, 400, "token", "Token not saved",
                      "No token was sent. Paste the media-user-token value "
                      "and try again.");
     goto out;
   }
   if (f.mut_st != 1 || !mut_valid(f.mut, strlen(f.mut))) {
-    code = send_page(fd, 400, "Token not saved",
+    code = seed_fail(fd, want_json, 400, "token", "Token not saved",
         "That does not look like an Apple Music token. Copy the whole "
         "media-user-token value, with no quotes or spaces, and try again.");
     goto out;
@@ -754,13 +798,13 @@ handle_seed_post(int fd, const char *ctype, size_t ctype_len,
   if (f.storefront_st != 0 &&
       (f.storefront_st != 1 ||
        !storefront_valid(f.storefront, strlen(f.storefront)))) {
-    code = send_page(fd, 400, "Token not saved",
+    code = seed_fail(fd, want_json, 400, "storefront", "Token not saved",
                      "The storefront value is not valid.");
     goto out;
   }
   if (f.userid_st != 0 &&
       (f.userid_st != 1 || !userid_valid(f.userid, strlen(f.userid)))) {
-    code = send_page(fd, 400, "Token not saved",
+    code = seed_fail(fd, want_json, 400, "userid", "Token not saved",
                      "The user id value is not valid.");
     goto out;
   }
@@ -769,8 +813,12 @@ handle_seed_post(int fd, const char *ctype, size_t ctype_len,
   g_on_seed(f.mut, f.storefront_st ? f.storefront : NULL,
             f.userid_st ? f.userid : NULL);
 
-  send_head(fd, 303, NULL, 0, 1, "Location: /success\r\n");
-  code = 303;
+  if (want_json) {
+    code = send_json(fd, 200, "{\"ok\":true}\n");
+  } else {
+    send_head(fd, 303, NULL, 0, 1, "Location: /success\r\n");
+    code = 303;
+  }
 out:
   wipe(&f, sizeof f);
   return code;
@@ -943,12 +991,16 @@ serve(int fd, char *req) {
   } else if (IS("GET", "/success")) {
     code = send_body(fd, 200, "text/html; charset=utf-8", g_success_html,
                      g_success_html_size);
+  } else if (IS("GET", "/qrcode.min.js")) {
+    code = send_body(fd, 200, "application/javascript; charset=utf-8",
+                     g_qrcode_js, g_qrcode_js_size);
   } else if (IS("GET", "/status")) {
     code = handle_status(fd);
   } else if (IS("POST", "/seed")) {
+    int want_json = accepts_json(req, hdr_end);
     v = find_header(req, hdr_end, "Content-Type", &vlen);
-    code = handle_seed_post(fd, v, v ? vlen : 0, body, content_length,
-                            &nonce_state);
+    code = handle_seed_post(fd, want_json, v, v ? vlen : 0, body,
+                            content_length, &nonce_state);
   } else if (IS("DELETE", "/seed")) {
     code = handle_seed_delete(fd, query, query_len, &nonce_state);
   } else {

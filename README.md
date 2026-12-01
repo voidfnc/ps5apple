@@ -43,17 +43,24 @@ the same network as the console.
    (Payload Manager, etaHEN, elfldr).
 3. The console posts a top-right toast:
    `ps5apple setup: open http://<your-ps5-ip>:19210/#code=XXXXXX on your phone.`
-4. Open that URL on your phone. The setup page has a draggable **bookmarklet** labeled
-   `ps5apple import` — save it to your browser's bookmarks.
-5. On your phone, go to `music.apple.com` and sign in with your own Apple ID and 2FA.
+4. Open that URL in a browser (the setup page also shows a **QR code** of the URL so you can scan
+   it from another device). The page has a draggable **bookmarklet** labeled `ps5apple import` —
+   save it to your browser's bookmarks.
+5. In the same browser, go to `music.apple.com` and sign in with your own Apple ID and 2FA.
 6. Tap the `ps5apple import` bookmark.
-7. Your phone navigates to the PS5's success page and the console toasts
+7. The browser navigates to the PS5's success page and the console toasts
    `token imported`.
 8. Open Apple Music on the PS5. The first launch stages the overlay, auto-closes, and reopens
    patched; you sign in to your library and the subscription is recognised.
 
 Re-seeding (every ~180 days when the token expires, or any time you want to switch accounts):
 repeat steps 3–7. The overlay re-stages on the next launch.
+
+> **On iPhone or iPad?** iOS Safari blocks `javascript:` bookmarklets (an Apple restriction; the
+> other iOS browsers use the same engine and behave the same). Use the **iOS Shortcut** instead —
+> it reads the token from `music.apple.com` and sends it to the console — see
+> [docs/IOS_SHORTCUT.md](docs/IOS_SHORTCUT.md). You can also run the bookmarklet from a
+> desktop/laptop browser, or use the **paste-the-token** option on the setup page.
 
 ## How it works
 
@@ -187,7 +194,9 @@ terms of service. Use it at your own risk, on hardware you own, and only with yo
 Music subscription. You are responsible for how you use it.
 
 Licensed under **GPL-3.0** (see [LICENSE](LICENSE)); the design is modeled on
-[spotless](https://github.com/abhi245y/spotless) (GPL-3.0).
+[spotless](https://github.com/abhi245y/spotless) (GPL-3.0). The setup page's QR code is drawn with
+the bundled [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) by Kazuhiko Arase
+(MIT; the library is unmodified and its licence is preserved in `payload/src/qrcode_js.c`).
 
 ## Layout
 

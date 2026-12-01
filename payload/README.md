@@ -8,9 +8,16 @@ capture server (phone-first token setup), the on-console seed-driven patch gener
 
 - `src/ps5apple.c` — watcher main: launch detection, overlay mount/unmount, staging, auto-restart.
 - `src/http_server.{c,h}` — LAN-bound HTTP capture server (`0.0.0.0:19210`) that serves the
-  phone setup page and receives the owner's `media-user-token` via a top-level form submit.
+  setup page and receives the owner's `media-user-token`. `POST /seed` takes the browser form
+  (top-level submit → 303 `/success`) and, when the request sets `Accept: application/json`,
+  answers `200 {"ok":true}` / `400 {"ok":false,"error":...}` so the iOS Shortcut
+  (`docs/IOS_SHORTCUT.md`) gets a clean result. Routes: `GET /`, `/success`, `/qrcode.min.js`,
+  `/status`; `POST`/`DELETE /seed`.
 - `src/setup_html.c`, `src/success_html.c` — embedded setup / success pages, templated with the
-  PS5 host and the per-boot nonce at request time.
+  PS5 host and the per-boot nonce at request time. The setup page is platform-aware (an iPhone/iPad
+  callout points to the Shortcut) and shows a QR of the setup URL.
+- `src/qrcode_js.c` — the MIT `qrcode-generator` library (unmodified, attribution preserved),
+  embedded and served at `GET /qrcode.min.js` so the setup page can draw the QR offline.
 - `src/seed_patch.{c,h}` — C port of `tools/build_patch.py`: faithful anchor-based find/replace
   for the four `launcher.js` / `Metrics.js` edits, driven by `seed.json`. Byte-identical to the
   Python reference (verified in `tests/test_seed_patch.c`).

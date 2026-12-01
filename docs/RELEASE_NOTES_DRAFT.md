@@ -33,7 +33,9 @@ Full detail is in the
 2. Download `ps5apple.elf` below and load it with your ELF loader.
 3. The console shows a toast with a setup address:
    `http://<your-ps5-ip>:19210/#code=XXXXXX`.
-4. Open that address on your phone and save the `ps5apple import` bookmarklet.
+4. Open that address in a browser (the page shows a QR of the URL to scan from another device) and
+   save the `ps5apple import` bookmarklet. On iPhone/iPad, use the
+   [iOS Shortcut](IOS_SHORTCUT.md) instead of the bookmarklet.
 5. On the phone, sign in at `music.apple.com` with your Apple ID.
 6. While on `music.apple.com`, open the `ps5apple import` bookmark.
 7. The phone lands on the console's success page and the console toasts `token imported`.
@@ -81,8 +83,10 @@ Both files can also be built from source with the
 - Phone-first token capture (setup page, bookmarklet, on-console patch generation from the
   captured token): **validated end-to-end on fw 12.00 from a desktop/laptop browser** — bookmarklet
   imports the token, Apple Music stages, restarts itself, and signs in with the owner's Apple ID.
-- Capturing from **iOS Safari** is not yet supported (see Known limitations); use a computer, or the
-  paste-the-token fallback, for setup on an iPhone.
+- **iPhone/iPad:** the Safari bookmarklet is blocked by Apple, so use the **iOS Shortcut**
+  ([docs/IOS_SHORTCUT.md](IOS_SHORTCUT.md)), a desktop browser, or the paste-the-token fallback. The
+  Shortcut is host-validated against the console's endpoint; an on-device end-to-end run is still to
+  be confirmed.
 
 ## Known limitations
 
@@ -94,9 +98,9 @@ Both files can also be built from source with the
   can't be played" message and then work. It clears by itself.
 - **iOS Safari blocks the bookmarklet.** iPhone/iPad Safari refuses `javascript:` bookmarklets
   ("JavaScript is not allowed to be used this way"); this is an Apple restriction, and the other iOS
-  browsers use the same engine, so they behave the same. On an iPhone, run setup from a
-  desktop/laptop browser, or use the paste-the-token fallback. A proper iPhone path (an iOS
-  Shortcut) is planned.
+  browsers use the same engine, so they behave the same. The iPhone path is the **ps5apple iOS
+  Shortcut** ([docs/IOS_SHORTCUT.md](IOS_SHORTCUT.md)); you can also run the bookmarklet from a
+  desktop/laptop browser or use the paste-the-token fallback.
 - **Insecure-form warning.** The bookmarklet submits from an HTTPS page to the console over HTTP,
   so some browsers show a warning that must be tapped through. The token travels only across your
   own network to your own console.

@@ -117,12 +117,17 @@ iOS Safari, not a ps5apple bug, and there is no setting that turns it off. iOS C
 and Firefox use the same WebKit engine underneath and hit the same wall. On iOS, use one of these
 instead:
 
-- **Easiest: run the bookmarklet on a desktop or laptop browser** (any of Chrome, Edge, Brave,
-  Firefox, or desktop Safari). This is the verified path. The token travels to the PS5 over your
-  own network; it does not matter that it was captured on a computer rather than the phone.
-- **On the phone, paste the token by hand.** Use "Can't bookmark the link? Copy the code instead" /
+- **Best on iPhone/iPad: the ps5apple iOS Shortcut.** Apple's own Shortcuts app can read the token
+  from an open `music.apple.com` tab and send it to the console — no bookmarklet. See
+  [IOS_SHORTCUT.md](IOS_SHORTCUT.md) for the build-it-yourself steps (or import the shared link if
+  the release provides one).
+- **Or run the bookmarklet on a desktop or laptop browser** (Chrome, Edge, Brave, Firefox, or
+  desktop Safari). This is the verified path. The token travels to the PS5 over your own network;
+  it does not matter that it was captured on a computer rather than the phone.
+- **Or paste the token by hand.** Use "Can't bookmark the link? Copy the code instead" /
   **Option 2 - paste the token** on the setup page. Getting the `media-user-token` value out of
-  iOS Safari without developer tools is awkward, so the desktop path above is usually quicker.
+  iOS Safari without developer tools is awkward, so the Shortcut or the desktop path is usually
+  quicker.
 
 **Nothing happens at all when you tap the bookmark (non-iOS).**
 
