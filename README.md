@@ -67,54 +67,60 @@ but are **unverified** — see [Firmware support](#firmware-support) for the hon
 - Give you Apple Music for free, or bypass a trial — it makes an existing paid subscription usable.
 - Work on an unmodified console.
 
-## Install and use (eight steps, phone-first)
+## Install and use
 
 You need: a jailbroken PS5 with an ELF loader (the current Relapse chain covers fw 7.00–13.60;
-tested here on 12.00), Apple Music `01.000.035` installed, an active Apple Music subscription, and a
-phone (or any other device with a modern browser) on the same network as the console.
+tested here on 12.00), Apple Music `01.000.035` installed, and an active Apple Music subscription.
+**A phone is optional** — the recommended setup happens entirely on the console, in the PS5's own web
+browser, with your controller.
+
+**First, once:**
 
 1. Install Apple Music `01.000.035` on the console. See
    [docs/INSTALL_APPLE_MUSIC.md](docs/INSTALL_APPLE_MUSIC.md) for the full PSN-free install guide
    (where to get the package, `fetchpkg-gui`, `merge_pkg.py`, licensing).
 2. Download `ps5apple.elf` from the GitHub Release and load it with your usual ELF loader
    (Payload Manager, etaHEN, elfldr).
-3. The console posts a top-right toast:
-   `ps5apple setup: open http://<your-ps5-ip>:19210/#code=XXXXXX on your phone.`
-4. Open that URL in a browser (the setup page also shows a **QR code** of the URL so you can scan
-   it from another device). The page has a draggable **bookmarklet** labeled `ps5apple import` —
-   save it to your browser's bookmarks.
-5. In the same browser, go to `music.apple.com` and sign in with your own Apple ID and 2FA.
-6. Tap the `ps5apple import` bookmark.
-7. The browser navigates to the PS5's success page and the console toasts
-   `token imported`.
-8. Open Apple Music on the PS5. The first launch stages the overlay, auto-closes, and reopens
-   patched; you sign in to your library and the subscription is recognised.
 
-> **On-TV setup, too.** If you open Apple Music before you've captured a token, the payload opens a
-> full-screen setup **wizard on your TV** (in the PS5's own web browser) with a big QR code and a
-> live status line — so you can set up from the couch without finding the URL by hand. Scan the QR
-> with your phone, do steps 5–7, and the wizard flips to "Token received"; then open Apple Music.
+### Recommended — sign in on the TV (no phone)
 
-Re-seeding (every ~180 days when the token expires, or any time you want to switch accounts):
-repeat steps 3–7. The overlay re-stages on the next launch.
+Everything happens on the console; you never leave the couch.
+
+3. **Open Apple Music** on the PS5. Because no token is saved yet, ps5apple opens a full-screen
+   setup **wizard on your TV**, in the PlayStation's own web browser.
+4. Press **Sign in on this TV instead**. The wizard navigates that same on-screen card to
+   `music.apple.com`.
+5. **Sign in with your controller** — your own Apple ID and 2FA — then close the card. ps5apple
+   lifts your `media-user-token` straight out of the console's browser session (no phone, no
+   bookmarklet, no Shortcut) and the console toasts `token imported`.
+6. **Open Apple Music again.** The first launch stages the patch, auto-closes, and reopens patched —
+   signed in to your library, with the subscription recognised.
+
+> The on-TV card navigates to Apple, sign-in lands an HttpOnly+Secure cookie, and the payload reads
+> it with a SQLite WAL-aware query on `/user/home/<uid>/webkit/shell/NKCookie.jar.db`, writes
+> `seed.json` (0600), and toasts *token imported* — same seed, same auto-restart as every other
+> path. How this works and the security invariants are in
+> [docs/PLAN.md §5](docs/PLAN.md#5-getting-your-token-onto-the-console).
+
+### Alternative — capture the token from a phone
+
+Prefer a phone, or a desktop/laptop browser? The same wizard also shows a **QR code**.
+
+3. When the payload loads it also posts a toast with the setup address and a six-character code:
+   `ps5apple setup: open http://<your-ps5-ip>:19210/#code=XXXXXX on your phone.` (Or scan the QR on
+   the TV wizard to open that page on your phone.)
+4. On the setup page, save the draggable **bookmarklet** labeled `ps5apple import`.
+5. Go to `music.apple.com` in the same browser and sign in with your Apple ID and 2FA.
+6. Tap the `ps5apple import` bookmark. The browser lands on the console's success page and the
+   console toasts `token imported`. Then open Apple Music as in step 6 above.
 
 > **On iPhone or iPad?** iOS Safari blocks `javascript:` bookmarklets (an Apple restriction; the
-> other iOS browsers use the same engine and behave the same). Use the **iOS Shortcut** instead —
-> it reads the token from `music.apple.com` and sends it to the console — see
-> [docs/IOS_SHORTCUT.md](docs/IOS_SHORTCUT.md). You can also run the bookmarklet from a
-> desktop/laptop browser, or use the **paste-the-token** option on the setup page.
+> other iOS browsers use the same engine and behave the same). Use the on-TV path above, the
+> **iOS Shortcut** ([docs/IOS_SHORTCUT.md](docs/IOS_SHORTCUT.md)), a desktop/laptop browser, or the
+> **paste-the-token** option on the setup page.
 
-> **Also on the TV, no phone needed.** The setup wizard has a *Sign in on this TV instead*
-> button next to the QR. Tapping it navigates the same on-TV card to `music.apple.com`; sign in
-> with your controller, close the card, and the payload lifts your `media-user-token` straight
-> out of the PS5 WebKit cookie jar — same seed.json, same auto-restart — no phone, no
-> bookmarklet, no Shortcut. The card navigates to Apple, sign-in lands an HttpOnly+Secure
-> cookie that the payload reads with a SQLite WAL-aware query on
-> `/user/home/<uid>/webkit/shell/NKCookie.jar.db`, writes to `seed.json` (0600) and toasts
-> *token imported*. How this works and the security invariants are in
-> [docs/PLAN.md §5](docs/PLAN.md#5-getting-your-token-onto-the-console).
-> The phone-first flow above stays supported; this track is additive and faster for owners
-> who prefer not to reach for a phone.
+Re-seeding (every ~180 days when the token expires, or any time you want to switch accounts): sign in
+again by either path. The overlay re-stages on the next launch.
 
 ## What you'll see
 
@@ -123,8 +129,8 @@ own pages (the example address `192.0.2.10:19210` stands in for your console's r
 
 | | |
 |---|---|
-| **Setup page** (phone) — capture your token with the `ps5apple import` bookmarklet, a QR code, or paste. | ![Setup page on a phone](docs/img/setup-phone.png) |
-| **On-TV wizard** — opens on the TV in the PS5 browser if you start Apple Music before capturing a token: scan the QR, and it flips to "Token received". | ![On-TV setup wizard](docs/img/wizard-tv.png) |
+| **On-TV wizard** (recommended) — opens on the TV in the PS5 browser when you start Apple Music before capturing a token. Press **Sign in on this TV instead** to sign in with your controller, or scan the QR from a phone. | ![On-TV setup wizard](docs/img/wizard-tv.png) |
+| **Setup page** (phone, alternative) — capture your token with the `ps5apple import` bookmarklet, the QR code, or paste. | ![Setup page on a phone](docs/img/setup-phone.png) |
 | **Success** — after the token is handed over. | ![Token imported](docs/img/success-phone.png) |
 
 **On-screen notifications.** The watcher narrates each step with the PS5's own top-right system

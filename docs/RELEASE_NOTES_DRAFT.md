@@ -16,9 +16,10 @@ usable on a console that is signed out of PlayStation Network, with **your own**
 **your own** paid Apple Music subscription. The stock app ties sign-in to a PSN account link; on a
 PSN-signed-out console it stays on a "sign in / start free trial" screen. ps5apple patches the
 app's locally cached web frontend, on the console, so Apple's own sign-in path is used and your
-existing subscription is recognised. Setup is phone-first: you sign in to `music.apple.com` on your
-phone, tap a bookmark, and the console receives your session token over your home network. No PC
-build step, and no Apple code is shipped.
+existing subscription is recognised. The recommended setup needs no phone: open Apple Music, pick
+**Sign in on this TV instead**, and sign in to `music.apple.com` with your controller, in the PS5's
+own browser. A phone path (QR code + bookmarklet) is there as an alternative. No PC build step, and
+no Apple code is shipped.
 
 ## Requirements
 
@@ -34,23 +35,25 @@ build step, and no Apple code is shipped.
 ## Quickstart
 
 Full detail is in the
-[README](../README.md#install-and-use-eight-steps-phone-first).
+[README](../README.md#install-and-use).
 
 1. Install Apple Music `01.000.035` on the console — see
    [INSTALL_APPLE_MUSIC.md](INSTALL_APPLE_MUSIC.md).
 2. Download `ps5apple.elf` below and load it with your ELF loader.
-3. The console shows a toast with a setup address:
-   `http://<your-ps5-ip>:19210/#code=XXXXXX`.
-4. Open that address in a browser (the page shows a QR of the URL to scan from another device) and
-   save the `ps5apple import` bookmarklet. On iPhone/iPad, use the
-   [iOS Shortcut](IOS_SHORTCUT.md) instead of the bookmarklet.
-5. On the phone, sign in at `music.apple.com` with your Apple ID.
-6. While on `music.apple.com`, open the `ps5apple import` bookmark.
-7. The phone lands on the console's success page and the console toasts `token imported`.
-8. Open Apple Music on the PS5. The first launch prepares the patch, closes, and reopens by itself,
-   signed in.
 
-Tokens last about 180 days. To renew, or to switch accounts, repeat steps 3 to 7.
+**Recommended — on the TV, no phone:**
+
+3. Open Apple Music. With no token saved yet, ps5apple opens a setup wizard on the TV.
+4. Press **Sign in on this TV instead**, then sign in at `music.apple.com` with your controller.
+5. Close the card — the console toasts `token imported`. Open Apple Music again; the first launch
+   prepares the patch, closes, and reopens by itself, signed in.
+
+**Alternative — from a phone:** the console also shows a setup address
+(`http://<your-ps5-ip>:19210/#code=XXXXXX`) and the TV wizard a QR code. Open that page, save the
+`ps5apple import` bookmarklet, sign in at `music.apple.com`, and tap the bookmark. On iPhone/iPad use
+the [iOS Shortcut](IOS_SHORTCUT.md) (Safari blocks the bookmarklet).
+
+Tokens last about 180 days. To renew, or to switch accounts, sign in again by either path.
 
 Stuck? See [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 

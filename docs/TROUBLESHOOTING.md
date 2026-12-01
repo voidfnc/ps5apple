@@ -1,7 +1,7 @@
 # Troubleshooting
 
-Short problem/solution pairs for the phone-first setup described in the
-[README](../README.md#install-and-use-eight-steps-phone-first). Work through the section that
+Short problem/solution pairs for the setup described in the
+[README](../README.md#install-and-use). Work through the section that
 matches where you got stuck.
 
 Two things worth knowing before you start:
@@ -11,9 +11,10 @@ Two things worth knowing before you start:
 - The setup code changes every time the payload is loaded. A lot of problems come down to an old
   code or an old bookmark.
 
-> The phone-first flow is confirmed end to end on a **desktop/laptop browser** (sign in at
-> music.apple.com → bookmarklet → token imported → Apple Music stages, restarts itself and signs in
-> with your Apple ID). **iOS Safari currently blocks the bookmarklet** — see
+> The recommended setup is **on the TV**: open Apple Music, choose *Sign in on this TV instead*, and
+> sign in with your controller — no phone. The phone/desktop **bookmarklet** flow is also confirmed
+> end to end on a desktop/laptop browser (sign in at music.apple.com → bookmarklet → token imported →
+> Apple Music stages, restarts itself and signs in). **iOS Safari currently blocks the bookmarklet** — see
 > [the bookmarklet did nothing](#the-bookmarklet-did-nothing-or-an-insecure-form-warning-appeared)
 > below. If something else here does not match what you see, please open an issue and include the
 > log files described under [Logs](#logs) (plus the diagnostics report, for a patch failure).
