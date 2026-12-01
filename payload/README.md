@@ -120,8 +120,8 @@ make
 
 Produces `ps5apple.elf` (the resident watcher + HTTP capture server) and `amunmount.elf` (the
 emergency unmount helper), both git-ignored. Send `ps5apple.elf` with your ELF loader; the
-first-run flow (phone setup + launch) is described in the top-level
-[README](../README.md#install-and-use-eight-steps-phone-first).
+first-run flow (sign in on the TV, or from a phone) is described in the top-level
+[README](../README.md#install-and-use).
 
 ## Host regression test (optional, for developers)
 
