@@ -169,7 +169,7 @@ Only Apple Music **01.000.035** is supported — the payload refuses any other b
 versions map to a *minimum* firmware (`.035`→12.00, `.036`→12.40, `.037`→12.70, `.038`→13.00,
 `.039`→14.00), and PlayStation's required firmware is a floor, not an exact match, so **01.000.035 is
 expected to install and run on firmware newer than 12.00 and the patch applies unchanged** — unverified
-above 12.40, and a reported online media-app license check on newer firmware (`CE-100096-6`) could
+above 12.00, and a reported online media-app license check on newer firmware (`CE-100096-6`) could
 interfere.
 
 Supporting a newer app version needs a fresh dump of that version's bundle and its own patch

@@ -25,6 +25,40 @@ subscription; Apple's servers still authorise every library and playback request
 token. ps5apple only works around the PS5 app's PSN coupling so your real subscription is usable
 offline-from-PSN.
 
+## Supported setup
+
+ps5apple is built and tested against **one exact configuration** — the one the project's authors run.
+Match it and the patch applies cleanly. The payload refuses anything it does not recognise (by
+SHA-256) rather than risk mis-patching it, so getting these right is what lets a 12.00 console
+reproduce our result.
+
+| | What we run / tested | How to check yours |
+|---|---|---|
+| **Console firmware** | **12.00** (tested) | Settings → System → System Software → Console Information |
+| **Jailbreak** | Relapse chain + an ELF loader (Payload Manager / etaHEN / elfldr) | — |
+| **Apple Music app** | **`01.000.035`** (requires fw ≥ `12.00.00.43`), title **`PPSA03622`** | Options on the app tile → **Information** |
+| **`app/launcher.js`** | 1 268 865 bytes · SHA-256 `bcc6c3…4911cf60` | hash your dump; full value in `hashes/applemusic-PPSA03622-01.000.035.json` |
+| **`app/Metrics.js`** | 13 380 bytes · SHA-256 `3773f7…1ce6b97d` | same file |
+
+**Where the Apple Music app comes from.** The console is signed out of PSN, so this is *not* a PS
+Store install. The `01.000.035` package (≈130 MB, required firmware `12.00.00.43`) is discovered
+through the public **[prosperopatches.com](https://prosperopatches.com)** archive, which **redirects
+to Sony's own CDN** (`*.playstation.net`) — this project hosts nothing and links no direct download.
+You download your own copy for the console you own and join the pieces with this repo's byte-for-byte
+verifier (`tools/merge_pkg.py`, or the `fetchpkg-gui` route). The full step-by-step, including
+licensing on a PSN-offline console, is in
+[docs/INSTALL_APPLE_MUSIC.md](docs/INSTALL_APPLE_MUSIC.md).
+
+> **Keep it on `01.000.035`.** Turn off automatic app updates so the build is not silently replaced
+> with one the patch does not recognise (newer app builds also raise the required firmware:
+> `.036`→12.40, `.037`→12.70, `.038`→13.00). If the payload ever reports *patch not applied (version
+> not recognized)*, your app build differs from the table above — see
+> [Troubleshooting](docs/TROUBLESHOOTING.md#apple-music-version-not-recognized), which explains the
+> token-free diagnostics report that tells you exactly what was found.
+
+Other firmwares in the jailbreak window (7.00–13.60) are **expected** to work on the same app build
+but are **unverified** — see [Firmware support](#firmware-support) for the honest caveats.
+
 ## What it does not do
 
 - **Ship any Apple code.** This repository holds only patch logic, short anchor signatures used to
@@ -82,6 +116,30 @@ repeat steps 3–7. The overlay re-stages on the next launch.
 > The phone-first flow above stays supported; this track is additive and faster for owners
 > who prefer not to reach for a phone.
 
+## What you'll see
+
+Setup runs in a browser the console serves itself; everything below is rendered from the payload's
+own pages (the example address `192.0.2.10:19210` stands in for your console's real LAN address).
+
+| | |
+|---|---|
+| **Setup page** (phone) — capture your token with the `ps5apple import` bookmarklet, a QR code, or paste. | ![Setup page on a phone](docs/img/setup-phone.png) |
+| **On-TV wizard** — opens on the TV in the PS5 browser if you start Apple Music before capturing a token: scan the QR, and it flips to "Token received". | ![On-TV setup wizard](docs/img/wizard-tv.png) |
+| **Success** — after the token is handed over. | ![Token imported](docs/img/success-phone.png) |
+
+**On-screen notifications.** The watcher narrates each step with the PS5's own top-right system
+toasts, from load through "patch active" and the fail-closed messages:
+
+![On-screen notifications](docs/img/notifications.png)
+
+**Diagnostics (fail-closed).** If the app build is not the supported `01.000.035`, or staging fails,
+ps5apple changes nothing and — when it knows the console's LAN address — opens a **token-free**
+diagnostics page on the TV so you can see exactly what was found and report it. The report lists the
+payload version, firmware/app-version fields, file sizes, SHA-256 fingerprints and patch-anchor
+positions — **never** your `media-user-token`, Apple ID, account, console serial, or IP address:
+
+![Diagnostics page](docs/img/diagnostics-tv.png)
+
 ## Firmware support
 
 The payload targets the **current jailbreak window, fw 7.00–13.60** (the Relapse chain, which also
@@ -99,7 +157,7 @@ Honest caveats, because only firmware 12.00 has actually been tested:
 - **App version, not firmware, is what the patch targets.** Only Apple Music **01.000.035** is
   supported (the payload refuses any other build by hash). PlayStation's required-firmware is a
   *minimum*, so `01.000.035` should install and run on firmware newer than 12.00 and the patch
-  applies unchanged — **but this is unverified above 12.40**, and there are reports of an online
+  applies unchanged — **but this is unverified above 12.00**, and there are reports of an online
   media-app license check on newer firmware (error `CE-100096-6`) that could interfere. If you are
   on a newer firmware and `01.000.035` installs and runs, the rest should just work; please report
   back either way.

@@ -16,7 +16,7 @@ Two things worth knowing before you start:
 > with your Apple ID). **iOS Safari currently blocks the bookmarklet** — see
 > [the bookmarklet did nothing](#the-bookmarklet-did-nothing-or-an-insecure-form-warning-appeared)
 > below. If something else here does not match what you see, please open an issue and include the
-> two log files described under [Logs](#logs).
+> log files described under [Logs](#logs) (plus the diagnostics report, for a patch failure).
 
 ## Contents
 
@@ -187,8 +187,10 @@ copied, or from an Apple ID without an active subscription. [Start over](#starti
 import again. ps5apple does not provide a subscription; Apple's servers check yours on every
 request.
 
-**`patch setup failed - see log. Reload the payload to retry.`** Reload `ps5apple.elf` and open
-Apple Music again. If it repeats, see [Logs](#logs).
+**`patch setup failed. Report: …/diagnostics`** (or, if the console's LAN address is unknown,
+**`patch setup failed - see log. Reload the payload to retry.`**) Reload `ps5apple.elf` and open
+Apple Music again. If it repeats, see [The diagnostics report](#the-diagnostics-report) and
+[Logs](#logs).
 
 **`token file unreadable - re-run phone setup.`** Delete the token and repeat the phone setup.
 
@@ -201,14 +203,37 @@ couple of times. If it never recovers, close and reopen Apple Music.
 
 ## "Apple Music version not recognized"
 
-The toast is `ps5apple: Apple Music version not recognized - patch not applied.`
+The toast is:
+
+```
+ps5apple: patch not applied (version not recognized). Report: http://<ps5-ip>:19210/diagnostics
+```
 
 Only Apple Music **01.000.035** is supported. The payload hashes the installed app before touching
-it and refuses any other build, so a different version is left alone rather than mis-patched.
+it and refuses any other build, so a different version is left alone rather than mis-patched —
+**nothing on the console is changed**.
 
-- Check the installed version on the console (Options button on the app tile > *Information*).
-- Install `01.000.035`; see [INSTALL_APPLE_MUSIC.md](INSTALL_APPLE_MUSIC.md) for the install path.
+- Check the installed version on the console (Options button on the app tile > *Information*). It
+  must read `01.000.035`.
+- Install `01.000.035`; see [INSTALL_APPLE_MUSIC.md](INSTALL_APPLE_MUSIC.md) for the install path,
+  and [README — Supported setup](../README.md#supported-setup) for the exact file hashes.
 - Keep automatic updates off so the app is not replaced with a newer build.
+
+### The diagnostics report
+
+On this failure (and on a staging failure — `patch setup failed. Report: …`), **when the console's
+LAN address is known**, the payload opens a **diagnostics page on the TV** in the PS5 browser and
+writes the same report to `/data/ps5apple/diag-latest.txt`. You can also open it from your phone at
+`http://<ps5-ip>:19210/diagnostics` — it has **Copy** and **Download** buttons.
+
+The report is **token-free by construction**. It lists the payload version, the firmware/app-version
+fields (currently reported as `unknown`), file **sizes**, **SHA-256** fingerprints, patch-anchor
+positions, and seed/mount **status flags** — and **never** your `media-user-token`, Apple ID,
+account, console serial, or IP address. It is never uploaded anywhere; you share it only if you
+choose to. A "version not recognized" report shows `reason=hash_gate`, your installed `launcher.js`
+hash next to the `expected_launcher_sha256`, and typically `flip_state=other` — which together tell
+a maintainer that you have a different app build. Attach it when
+[reporting a problem](#reporting-a-problem).
 
 ## My token expired
 
@@ -237,6 +262,7 @@ Related files, all under `/data/ps5apple/`:
 | `seed.json` | Your saved token. Private; never share it. |
 | `no_autorestart` | Create this empty file to turn off the automatic first-run restart. |
 | `watcher.log`, `capture.log` | Logs, see below. |
+| `diag-latest.txt` | Token-free diagnostics report from the last patch failure. Safe to share. |
 
 `amunmount.elf` is an emergency tool that clears a leftover overlay mount if the main payload ever
 dies while Apple Music is running. You should not need it in normal use.
@@ -247,10 +273,11 @@ dies while Apple Music is running. You should not need it in normal use.
 |---|---|
 | `/data/ps5apple/watcher.log` | Launch detection, patch preparation, mount and unmount, automatic restart. |
 | `/data/ps5apple/capture.log` | One line per request to the setup page: method, path, result, and whether the code matched. |
+| `/data/ps5apple/diag-latest.txt` | The token-free diagnostics report from the last patch failure (also served at `/diagnostics`). Safe to share. |
 
-Fetch them with FTP or any file manager payload. **Neither log ever contains your token**; they
-record sizes, hashes and outcomes only. They do contain local network addresses, which you may
-remove before sharing.
+Fetch them with FTP or any file manager payload. **None of these files ever contains your token**;
+they record sizes, hashes and outcomes only. `watcher.log` and `capture.log` do contain local
+network addresses, which you may remove before sharing; `diag-latest.txt` carries none.
 
 Never share `seed.json`.
 
@@ -262,5 +289,7 @@ Open an issue on the project's GitHub page and include:
 - Which of the eight README steps you reached, and the exact text of the last toast.
 - Phone model, OS version, browser name and version (for setup-page and bookmarklet problems).
 - `watcher.log` and `capture.log`.
+- For a "version not recognized" or "patch setup failed" toast, the token-free diagnostics report
+  (`/data/ps5apple/diag-latest.txt`, or **Copy**/**Download** from the `/diagnostics` page).
 
 Do not post your token, `seed.json`, or your Apple ID.

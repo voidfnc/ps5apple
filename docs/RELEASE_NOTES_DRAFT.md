@@ -27,7 +27,7 @@ build step, and no Apple code is shipped.
   one build; it is **tested only on 12.00** so far (see Known limitations).
 - Apple Music app version **01.000.035** installed. Other versions are refused by a hash check.
   (`01.000.035` should install on firmware newer than 12.00 — required firmware is a minimum — so
-  one app version is expected to cover the whole range; unverified above 12.40.)
+  one app version is expected to cover the whole range; unverified above 12.00.)
 - An **active, paid Apple Music subscription** on your own Apple ID.
 - A phone (or any device with a modern browser) on the **same local network** as the console.
 
@@ -110,7 +110,7 @@ Both files can also be built from source with the
   app-relaunch call are the parts most likely to need a real test per firmware. Only Apple Music
   **01.000.035** is supported (other app versions are refused by hash and would each need their own
   dump + patch). `01.000.035` should install on newer firmware, but that path is unverified above
-  12.40 and a reported online license check (`CE-100096-6`) could interfere. Reports from other
+  12.00 and a reported online license check (`CE-100096-6`) could interfere. Reports from other
   firmwares are welcome.
 - **The first launch restarts once.** The first run after a token import shows the stock sign-in
   screen for about 15 seconds while the patch is prepared, then the app closes and reopens patched.
