@@ -39,8 +39,9 @@ You need: a jailbroken PS5 with an ELF loader (the current Relapse chain covers 
 tested here on 12.00), Apple Music `01.000.035` installed, an active Apple Music subscription, and a
 phone (or any other device with a modern browser) on the same network as the console.
 
-1. Install Apple Music `01.000.035` on the console. See [docs/PLAN.md §10](docs/PLAN.md) for
-   the PSN-free install path (`merge_pkg.py`, `fetchpkg-gui`).
+1. Install Apple Music `01.000.035` on the console. See
+   [docs/INSTALL_APPLE_MUSIC.md](docs/INSTALL_APPLE_MUSIC.md) for the full PSN-free install guide
+   (where to get the package, `fetchpkg-gui`, `merge_pkg.py`, licensing).
 2. Download `ps5apple.elf` from the GitHub Release and load it with your usual ELF loader
    (Payload Manager, etaHEN, elfldr).
 3. The console posts a top-right toast:

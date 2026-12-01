@@ -33,7 +33,8 @@ build step, and no Apple code is shipped.
 Full detail is in the
 [README](../README.md#install-and-use-eight-steps-phone-first).
 
-1. Install Apple Music `01.000.035` on the console.
+1. Install Apple Music `01.000.035` on the console — see
+   [INSTALL_APPLE_MUSIC.md](INSTALL_APPLE_MUSIC.md).
 2. Download `ps5apple.elf` below and load it with your ELF loader.
 3. The console shows a toast with a setup address:
    `http://<your-ps5-ip>:19210/#code=XXXXXX`.

@@ -207,7 +207,7 @@ Only Apple Music **01.000.035** is supported. The payload hashes the installed a
 it and refuses any other build, so a different version is left alone rather than mis-patched.
 
 - Check the installed version on the console (Options button on the app tile > *Information*).
-- Install `01.000.035`; see [PLAN.md section 10](PLAN.md) for the install path.
+- Install `01.000.035`; see [INSTALL_APPLE_MUSIC.md](INSTALL_APPLE_MUSIC.md) for the install path.
 - Keep automatic updates off so the app is not replaced with a newer build.
 
 ## My token expired
