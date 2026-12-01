@@ -241,9 +241,11 @@ a maintainer that you have a different app build. Attach it when
 Tokens last roughly 180 days. The pill at the top of the setup page shows the days remaining when
 the expiry is known. When it runs out, Apple Music drops back to the sign-in screen.
 
-Repeat steps 3 to 7 of the README: load the payload, open the setup URL from the toast, save the
-bookmarklet again (it carries the new code), sign in at `music.apple.com`, tap the bookmark. The
-patch is prepared again on the next launch, with one automatic restart.
+Sign in again by either path in the [README](../README.md#install-and-use): on the TV (open Apple
+Music, pick **Sign in on this TV instead**, sign in with your controller) or from a phone (open the
+setup URL from the toast, save the bookmarklet again — it carries the new code — sign in at
+`music.apple.com`, tap the bookmark). The patch is prepared again on the next launch, with one
+automatic restart.
 
 ## Starting over
 
@@ -253,8 +255,8 @@ To remove the saved token, for example before switching to a different Apple ID:
   **Delete token**.
 - **By hand:** delete `/data/ps5apple/seed.json` on the console with FTP or a file manager.
 
-Then run the phone setup again. Close Apple Music before you delete or replace a token, so the
-change is picked up cleanly on the next launch.
+Then sign in again (on the TV or from a phone). Close Apple Music before you delete or replace a
+token, so the change is picked up cleanly on the next launch.
 
 Related files, all under `/data/ps5apple/`:
 

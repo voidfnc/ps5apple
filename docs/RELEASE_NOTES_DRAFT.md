@@ -1,13 +1,14 @@
-> DRAFT — the phone→token→patch flow is confirmed end-to-end on hardware from a **desktop/laptop
-> browser**, and the on-TV sign-in flow is confirmed on hardware too. The iPhone path (iOS Shortcut)
-> is host-validated against the console endpoint but still needs an on-device end-to-end run. Before
-> publishing: fill the **release date** and the two **SHA-256** values from the release build of
-> `ps5apple.elf` / `amunmount.elf` (they can only come from the built binaries).
+<!--
+Source of truth for the published GitHub release notes of v0.1.0. The published release body is
+generated from this file: the internal notes are stripped and the relative links are rewritten to
+absolute https://github.com/voidfnc/ps5apple/blob/main/... URLs. When this file changes, regenerate
+the release notes so the two stay consistent. The two SHA-256 values below are from the release build
+of ps5apple.elf / amunmount.elf and match the uploaded release assets.
+-->
 
 # ps5apple v0.1.0 (first public release)
 
-<!-- Set the date below and the two SHA-256 values in Downloads from the release build. -->
-_Released: &lt;DATE&gt;_
+_Released: 2026-12-01_
 
 ## What it is
 
@@ -21,16 +22,26 @@ existing subscription is recognised. The recommended setup needs no phone: open 
 own browser. A phone path (QR code + bookmarklet) is there as an alternative. No PC build step, and
 no Apple code is shipped.
 
+## Compatibility
+
+**Install Apple Music `01.000.035`, on any jailbroken firmware 12.00–13.60.** That one build is what
+this patch supports, and because it only *requires* firmware 12.00 it installs across the whole
+jailbreak range; do **not** install a newer build (`.036`+), which fails the patch's hash check.
+Firmware 14.00+ has no public jailbreak. Firmware 12.00 is fully tested; **above 12.40 is expected
+but not hardware-tested yet** (a possible online licence check, `CE-100096-6`). Get `01.000.035` from
+the [prosperopatches archive](https://prosperopatches.com/PPSA03622) (it redirects to Sony's own CDN).
+Full version→firmware table and caveats: [COMPATIBILITY.md](COMPATIBILITY.md).
+
 ## Requirements
 
 - A jailbroken PS5 with an ELF loader (Payload Manager, etaHEN, elfldr). The payload targets the
   current jailbreak window (**fw 7.00–13.60**, the Relapse chain) and is meant to run across it from
   one build; it is **tested only on 12.00** so far (see Known limitations).
-- Apple Music app version **01.000.035** installed. Other versions are refused by a hash check.
-  (`01.000.035` should install on firmware newer than 12.00 — required firmware is a minimum — so
-  one app version is expected to cover the whole range; unverified above 12.00.)
+- Apple Music app version **01.000.035** installed (other versions are refused by a hash check). It
+  installs across the whole 12.00–13.60 range — see Compatibility above.
 - An **active, paid Apple Music subscription** on your own Apple ID.
-- A phone (or any device with a modern browser) on the **same local network** as the console.
+- For the phone path only: a phone (or any device with a modern browser) on the **same local
+  network** as the console. The recommended on-TV path needs nothing but the console.
 
 ## Quickstart
 
@@ -71,8 +82,8 @@ Stuck? See [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
 | File | Purpose | SHA-256 |
 |---|---|---|
-| `ps5apple.elf` | The payload: resident watcher plus the phone setup server. This is the one you load. | `<SHA-256 TO BE FILLED AT RELEASE>` |
-| `amunmount.elf` | Emergency unmount helper. Only needed if the main payload dies while Apple Music is running. | `<SHA-256 TO BE FILLED AT RELEASE>` |
+| `ps5apple.elf` | The payload: resident watcher plus the setup server. This is the one you load. | `d1a6c7f26a6ce48a4ea7d87f6db7fdcdef0cc94411938eeefdec548dac2b81ff` |
+| `amunmount.elf` | Emergency unmount helper. Only needed if the main payload dies while Apple Music is running. | `337cc3c5087cf41f6d9659a893dc0aeef75800e37879d42bcce2d581478b4d92` |
 
 Verify a download before loading it:
 
@@ -97,9 +108,9 @@ Both files can also be built from source with the
   browser, so the QR and live status are on-screen without hunting for a URL. Confirmed on hardware:
   the browser-launch call returned success, fired once, applied no overlay mount, and left the
   kernel log free of any abort.
-- Phone-first token capture (setup page, bookmarklet, on-console patch generation from the
-  captured token): **validated end-to-end on fw 12.00 from a desktop/laptop browser** — bookmarklet
-  imports the token, Apple Music stages, restarts itself, and signs in with the owner's Apple ID.
+- Token capture (setup page, bookmarklet, on-console patch generation from the captured token):
+  **validated end-to-end on fw 12.00 from a desktop/laptop browser** — the bookmarklet imports the
+  token, Apple Music stages, restarts itself, and signs in with the owner's Apple ID.
 - **iPhone/iPad:** the Safari bookmarklet is blocked by Apple, so use the **iOS Shortcut**
   ([docs/IOS_SHORTCUT.md](IOS_SHORTCUT.md)), a desktop browser, or the paste-the-token fallback. The
   Shortcut is host-validated against the console's endpoint; an on-device end-to-end run is still to
@@ -112,9 +123,9 @@ Both files can also be built from source with the
   tested — other firmwares are expected to work but unverified, and the overlay mount and the
   app-relaunch call are the parts most likely to need a real test per firmware. Only Apple Music
   **01.000.035** is supported (other app versions are refused by hash and would each need their own
-  dump + patch). `01.000.035` should install on newer firmware, but that path is unverified above
-  12.00 and a reported online license check (`CE-100096-6`) could interfere. Reports from other
-  firmwares are welcome.
+  dump + patch). `01.000.035` installs across the 12.00–13.60 range, but running it is **unverified
+  above 12.40**, where a reported online license check (`CE-100096-6`) could interfere. Reports from
+  other firmwares are welcome — see [COMPATIBILITY.md](COMPATIBILITY.md).
 - **The first launch restarts once.** The first run after a token import shows the stock sign-in
   screen for about 15 seconds while the patch is prepared, then the app closes and reopens patched.
 - **Playback warm-up after a cold boot.** The first two or three plays can fail with a "content
@@ -123,23 +134,23 @@ Both files can also be built from source with the
   ("JavaScript is not allowed to be used this way"); this is an Apple restriction, and the other iOS
   browsers use the same engine, so they behave the same. The iPhone path is the **ps5apple iOS
   Shortcut** ([docs/IOS_SHORTCUT.md](IOS_SHORTCUT.md)); you can also run the bookmarklet from a
-  desktop/laptop browser or use the paste-the-token fallback.
-- **Insecure-form warning.** The bookmarklet submits from an HTTPS page to the console over HTTP,
-  so some browsers show a warning that must be tapped through. The token travels only across your
-  own network to your own console.
+  desktop/laptop browser or use the paste-the-token fallback. The on-TV path avoids all of this.
+- **Insecure-form warning (phone path).** The bookmarklet submits from an HTTPS page to the console
+  over HTTP, so some browsers show a warning that must be tapped through. The token travels only
+  across your own network to your own console.
 - **The setup code changes on every payload load.** The saved bookmarklet carries the code and the
   console's address, so it must be saved again after a reload or an IP change.
 - **The payload is not persistent.** Load it again after each console reboot, or add it to your
   loader's autoload list.
-- **Tokens expire** after roughly 180 days and must be re-imported from the phone.
+- **Tokens expire** after roughly 180 days and must be re-imported (on the TV or from a phone).
 - **Setup runs over plain HTTP on your LAN,** protected by the six-character code. Run it on a
   network you trust.
 
 ## Privacy
 
 Your token is stored only on the console, in `/data/ps5apple/seed.json` (mode 0600). It is never
-logged, never shown in a toast, and never sent anywhere except from your phone to your console.
-Your Apple ID password never reaches the PS5.
+logged, never shown in a toast, and never sent anywhere except from your own browser to your own
+console. Your Apple ID password never reaches the PS5.
 
 ## License and credits
 
