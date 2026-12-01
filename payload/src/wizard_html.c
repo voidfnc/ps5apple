@@ -4,10 +4,11 @@
  *
  * This page is meant to be opened in the PS5's own system browser (the watcher
  * can launch it with sceSystemServiceLaunchWebBrowser) so the owner sees setup
- * guidance and live status on the TV, not only on their phone. It is a big,
- * 10-foot layout: a QR of the phone setup URL to scan, the three steps, and a
- * status line that polls GET /status and flips to a success panel once a token
- * has been captured.
+ * guidance and live status on the TV. It is a big, 10-foot layout that leads
+ * with the on-TV sign-in button (the recommended, no-phone path) and offers a
+ * QR of the setup URL plus the three steps as the phone/computer alternative.
+ * A status line polls GET /status and flips to a success panel once a token has
+ * been captured.
  *
  * Like setup_html.c this is a TEMPLATE: http_server.c substitutes
  *     {{PS5_HOST}}  -> the validated request Host: value (ip[:port])
@@ -84,18 +85,21 @@ const char g_wizard_html[] =
 "<p class='sub'>Sign in with your own Apple ID while signed out of PlayStation Network.</p>\n"
 "\n"
 "<div id='waiting'>\n"
-"<p class='big'>Scan with your phone to begin</p>\n"
+"<p class='big'>Sign in right here on your TV</p>\n"
+"<button id='tvbtn' type='button'>Sign in on this TV</button>\n"
+"<p class='tvhint'>Opens Apple sign-in on your PS5. Sign in at\n"
+"<code>music.apple.com</code> with your controller, then close the card with the\n"
+"controller &mdash; the payload picks up your token on its own. No phone needed.</p>\n"
+"<p id='status' class='pill wait' role='status' aria-live='polite'>Waiting for your token&hellip;</p>\n"
+"<p class='or'>&mdash;&nbsp; or use a phone / computer &nbsp;&mdash;</p>\n"
 "<div id='qr' aria-label='Setup QR code'></div>\n"
 "<ol>\n"
-"<li>Scan the code above with your phone's camera and open the link.</li>\n"
-"<li>On the page, sign in at <code>music.apple.com</code> with your Apple ID.</li>\n"
+"<li>Scan the code above with a phone's camera, or open the setup address on any\n"
+"device on your network.</li>\n"
+"<li>Sign in at <code>music.apple.com</code> with your Apple ID.</li>\n"
 "<li>Send your token (bookmarklet on a computer, the iOS Shortcut on iPhone,\n"
 "or paste). This screen updates on its own.</li>\n"
 "</ol>\n"
-"<p id='status' class='pill wait' role='status' aria-live='polite'>Waiting for your token&hellip;</p>\n"
-"<p class='or'>&mdash;&nbsp; or &nbsp;&mdash;</p>\n"
-"<button id='tvbtn' type='button'>Sign in on this TV instead</button>\n"
-"<p class='tvhint'>Replaces this screen with Apple sign-in. Close the card with the controller when you are done; the payload picks up your token on its own.</p>\n"
 "</div>\n"
 "\n"
 "<div id='done' style='display:none'>\n"

@@ -78,7 +78,7 @@ const char g_diag_html[] =
 "can add support for your firmware / app version.</p>\n"
 "\n"
 "<div class='row'>\n"
-"<div id='qr' aria-label='Open on your phone'></div>\n"
+"<div id='qr' aria-label='Open on another device'></div>\n"
 "<ol class='steps'>\n"
 "<li><b>Copy</b> the report (or <b>Download</b> it).</li>\n"
 "<li>Open a <b>GitHub issue</b> and paste it into the report box.</li>\n"

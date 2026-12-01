@@ -1,14 +1,26 @@
 <!--
-Source of truth for the published GitHub release notes of v0.1.0. The published release body is
+Source of truth for the published GitHub release notes of v0.1.1. The published release body is
 generated from this file: the internal notes are stripped and the relative links are rewritten to
 absolute https://github.com/voidfnc/ps5apple/blob/main/... URLs. When this file changes, regenerate
 the release notes so the two stay consistent. The two SHA-256 values below are from the release build
 of ps5apple.elf / amunmount.elf and match the uploaded release assets.
 -->
 
-# ps5apple v0.1.0 (first public release)
+# ps5apple v0.1.1
 
 _Released: 2026-12-01_
+
+## Changes in v0.1.1
+
+- **Clearer first-run setup.** On a fresh load the payload now tells you to **open Apple Music
+  first** — that is what brings the on-TV sign-in wizard up — instead of leading with a phone URL.
+  The phone/computer address is still shown, as the alternative.
+- **TV-first wording everywhere.** The on-TV wizard now leads with **Sign in on this TV** (no phone
+  needed) and offers the phone/computer QR as the alternative; toast notifications no longer imply a
+  phone is required.
+
+The patch, sign-in, and the rest of v0.1.0 are unchanged; only the setup guidance and `ps5apple.elf`
+changed. `amunmount.elf` is byte-identical to v0.1.0.
 
 ## What it is
 
@@ -82,7 +94,7 @@ Stuck? See [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
 | File | Purpose | SHA-256 |
 |---|---|---|
-| `ps5apple.elf` | The payload: resident watcher plus the setup server. This is the one you load. | `d1a6c7f26a6ce48a4ea7d87f6db7fdcdef0cc94411938eeefdec548dac2b81ff` |
+| `ps5apple.elf` | The payload: resident watcher plus the setup server. This is the one you load. | `454393fa98cbc1e0b2a446974b4cb8a15a8efb85f7ec934e6063f0b4757d8496` |
 | `amunmount.elf` | Emergency unmount helper. Only needed if the main payload dies while Apple Music is running. | `337cc3c5087cf41f6d9659a893dc0aeef75800e37879d42bcce2d581478b4d92` |
 
 Verify a download before loading it:
