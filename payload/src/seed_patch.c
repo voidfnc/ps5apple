@@ -87,6 +87,12 @@ const char SP_LAUNCHER_ORIG_SHA[65] =
 #define ISSUB_REPL   "isSubscribed(){return!0}"
 #define METRICS_FIND "if(e&&e.disabled)return"
 #define METRICS_REPL "if(!e||e.disabled)return"
+/* auth-warmup-retry: re-send the hand-off at 1.5/4/9s (additive, offset > flip) */
+#define AUTHRETRY_FIND "ne.C.onTokenUpdated((()=>(0,re.h)(e.cookies,e.iTunes.getBagValue(\"countryCode\"),e.musicSubscription)))}async setupAccountLinking"
+#define AUTHRETRY_REPL "ne.C.onTokenUpdated((()=>(0,re.h)(e.cookies,e.iTunes.getBagValue(\"countryCode\"),e.musicSubscription)));for(const _t of[1500,4000,9000])setTimeout((()=>{try{(0,re.h)(e.cookies,e.iTunes.getBagValue(\"countryCode\"),e.musicSubscription)}catch(_){}}),_t)}async setupAccountLinking"
+/* unconditional music-user-token header (length-neutral: 28 -> 28 bytes) */
+#define MUTHDR_FIND  "else c[\"music-user-token\"]=a"
+#define MUTHDR_REPL  "a&&(c[\"music-user-token\"]=a)"
 #define DIAG_MARKER  "ps5diag"
 
 #define DEFAULT_STOREFRONT "143441-1,29"
@@ -378,8 +384,8 @@ sp_build_launcher(const uint8_t *orig, size_t orig_sz,
                   uint8_t **out, size_t *out_sz) {
   char hex[65];
   char seed[SEED_BUF_SIZE];
-  uint8_t *s1 = NULL, *s2 = NULL, *s3 = NULL;
-  size_t s1_sz = 0, s2_sz = 0, s3_sz = 0;
+  uint8_t *s1 = NULL, *s2 = NULL, *s3 = NULL, *s4 = NULL, *s5 = NULL;
+  size_t s1_sz = 0, s2_sz = 0, s3_sz = 0, s4_sz = 0, s5_sz = 0;
   int seed_len = 0;
   int rc = -1;
 
@@ -481,11 +487,29 @@ sp_build_launcher(const uint8_t *orig, size_t orig_sz,
     goto done;
   }
 
+  /* -- 4. auth warm-up retry: re-send the first-party Authenticate hand-off at
+   *       1.5/4/9s after music-service init so the first play does not race the
+   *       one-shot native hand-off (build_patch.py step 4) -- */
+  if (sp_replace_once(s3, s3_sz,
+                      AUTHRETRY_FIND, sizeof AUTHRETRY_FIND - 1,
+                      AUTHRETRY_REPL, sizeof AUTHRETRY_REPL - 1,
+                      "auth-warmup-retry", &s4, &s4_sz) != 0) {
+    goto done;
+  }
+
+  /* -- 5. unconditional music-user-token header (build_patch.py step 5) -- */
+  if (sp_replace_once(s4, s4_sz,
+                      MUTHDR_FIND, sizeof MUTHDR_FIND - 1,
+                      MUTHDR_REPL, sizeof MUTHDR_REPL - 1,
+                      "mut-header", &s5, &s5_sz) != 0) {
+    goto done;
+  }
+
   sp_log("launcher: patched ok (in=%zu out=%zu seed_block=%zu token_len=%zu)",
-         orig_sz, s3_sz, (size_t)seed_len - (sizeof SEED_ANCHOR - 1), mut_len);
-  *out = s3;
-  *out_sz = s3_sz;
-  s3 = NULL;
+         orig_sz, s5_sz, (size_t)seed_len - (sizeof SEED_ANCHOR - 1), mut_len);
+  *out = s5;
+  *out_sz = s5_sz;
+  s5 = NULL;
   rc = 0;
 
 done:
@@ -493,6 +517,8 @@ done:
   free(s1);                 /* flip only: no secret in it */
   sp_wipe_free(s2, s2_sz);  /* carries the seed block */
   sp_wipe_free(s3, s3_sz);
+  sp_wipe_free(s4, s4_sz);  /* carries the seed block too */
+  sp_wipe_free(s5, s5_sz);
   return rc;
 }
 

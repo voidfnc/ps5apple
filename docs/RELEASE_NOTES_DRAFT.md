@@ -1,26 +1,26 @@
 <!--
-Source of truth for the published GitHub release notes of v0.1.1. The published release body is
+Source of truth for the published GitHub release notes of v0.1.2. The published release body is
 generated from this file: the internal notes are stripped and the relative links are rewritten to
 absolute https://github.com/voidfnc/ps5apple/blob/main/... URLs. When this file changes, regenerate
 the release notes so the two stay consistent. The two SHA-256 values below are from the release build
 of ps5apple.elf / amunmount.elf and match the uploaded release assets.
 -->
 
-# ps5apple v0.1.1
+# ps5apple v0.1.2
 
 _Released: 2026-12-01_
 
-## Changes in v0.1.1
+## Changes in v0.1.2
 
-- **Clearer first-run setup.** On a fresh load the payload now tells you to **open Apple Music
-  first** — that is what brings the on-TV sign-in wizard up — instead of leading with a phone URL.
-  The phone/computer address is still shown, as the alternative.
-- **TV-first wording everywhere.** The on-TV wizard now leads with **Sign in on this TV** (no phone
-  needed) and offers the phone/computer QR as the alternative; toast notifications no longer imply a
-  phone is required.
+- **First play now works — playback warm-up race fixed.** Earlier builds could fail the first two or
+  three plays after a cold boot with "the content can't be played… you don't have access or it's no
+  longer available", then work. The cause was a native FairPlay/auth warm-up race: the first-party
+  sign-in hand-off was a one-shot startup message with no retry, so the first play could fire before
+  credentials landed. The patch now re-sends that hand-off a few times just after startup and always
+  attaches the music-user-token request header. **Validated on-console (fw 12.00): plays first try.**
 
-The patch, sign-in, and the rest of v0.1.0 are unchanged; only the setup guidance and `ps5apple.elf`
-changed. `amunmount.elf` is byte-identical to v0.1.0.
+The sign-in, setup flow, and the rest of v0.1.1 are unchanged; only `launcher.js` patching and
+`ps5apple.elf` changed. `amunmount.elf` is byte-identical to v0.1.0/v0.1.1.
 
 ## What it is
 
@@ -94,7 +94,7 @@ Stuck? See [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
 | File | Purpose | SHA-256 |
 |---|---|---|
-| `ps5apple.elf` | The payload: resident watcher plus the setup server. This is the one you load. | `454393fa98cbc1e0b2a446974b4cb8a15a8efb85f7ec934e6063f0b4757d8496` |
+| `ps5apple.elf` | The payload: resident watcher plus the setup server. This is the one you load. | `69daa7acaa5bc70693d497d7573c0c245c7f34e9884427ae8d3a47608a6ee1ad` |
 | `amunmount.elf` | Emergency unmount helper. Only needed if the main payload dies while Apple Music is running. | `337cc3c5087cf41f6d9659a893dc0aeef75800e37879d42bcce2d581478b4d92` |
 
 Verify a download before loading it:
@@ -111,7 +111,8 @@ Both files can also be built from source with the
 ## Validation status
 
 - Patch, sign-in, subscription recognition and playback: working on firmware 12.00 with app
-  01.000.035, console signed out of PSN.
+  01.000.035, console signed out of PSN. The first-play warm-up race is fixed in v0.1.2 — validated
+  on-console: a song plays on the first try, no "content can't be played".
 - Overlay delivery, safe unmount on app exit, and the automatic first-run restart: validated
   on-console.
 - Setup surfaces (the setup page, its QR code, `/qrcode.min.js`, the on-TV wizard, and the
@@ -140,8 +141,6 @@ Both files can also be built from source with the
   other firmwares are welcome — see [COMPATIBILITY.md](COMPATIBILITY.md).
 - **The first launch restarts once.** The first run after a token import shows the stock sign-in
   screen for about 15 seconds while the patch is prepared, then the app closes and reopens patched.
-- **Playback warm-up after a cold boot.** The first two or three plays can fail with a "content
-  can't be played" message and then work. It clears by itself.
 - **iOS Safari blocks the bookmarklet.** iPhone/iPad Safari refuses `javascript:` bookmarklets
   ("JavaScript is not allowed to be used this way"); this is an Apple restriction, and the other iOS
   browsers use the same engine, so they behave the same. The iPhone path is the **ps5apple iOS
