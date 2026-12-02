@@ -325,11 +325,11 @@ the source).
   automatically, and it comes up patched; you do not have to do anything. If the automatic reopen
   can't run, a toast asks you to open Apple Music manually — the overlay is already staged, so that
   launch is patched. Either way it is safe: the first run does not crash on close.
-- The first 2–3 playback attempts after a cold boot can fail with "the content can't be played… you
-  don't have access or it's no longer available", then succeed. This is a native FairPlay/auth
-  warm-up race (the auth hand-off is a one-shot startup message with no retry on failure), not an
-  entitlement problem; it self-heals once the session warms up. Optional robustness edits are
-  documented in [docs/PLAN.md](docs/PLAN.md) but not applied by default pending verification.
+- Playback starts on the first try (as of **v0.1.2**). Earlier builds could fail the first 2–3 plays
+  after a cold boot with "the content can't be played… you don't have access or it's no longer
+  available" — a native FairPlay/auth warm-up race (the auth hand-off was a one-shot startup message
+  with no retry). The default patch now re-sends that hand-off a few times just after startup and
+  always attaches the music-user-token header, so the first play works; validated on-console (fw 12.00).
 
 ## Legal
 

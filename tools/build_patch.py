@@ -17,7 +17,7 @@
 #   while the console is signed out of PlayStation Network, using YOUR OWN Apple
 #   ID and YOUR OWN paid Apple Music subscription.
 #
-#   It makes four edits to app/launcher.js and one to app/Metrics.js:
+#   It makes five edits to app/launcher.js and one to app/Metrics.js:
 #     1. first-party-auth : flip Config.supportsFirstPartyAuth() false -> true,
 #        so the app uses Apple's own in-app sign-in instead of the Sony
 #        PSN-link dialog (which fails offline).
@@ -31,7 +31,13 @@
 #        hold an active paid subscription; Apple's servers still enforce it on
 #        your real token. This only works around the app's offline capability
 #        probe, which is unreliable on a non-Apple device.
-#     4. Metrics.js guard : a one-token null-guard that fixes a boot-time
+#     4. auth-warmup-retry: re-send the first-party Authenticate hand-off at
+#        1.5/4/9s after music-service init, so the first playback attempt does
+#        not race the one-shot native hand-off (the "content can't be played"
+#        that used to clear on a second press).
+#     5. mut-header       : attach the music-user-token request header on the
+#        first-party path too, not only the legacy branch (a safe backstop).
+#     6. Metrics.js guard : a one-token null-guard that fixes a boot-time
 #        TypeError the app hits in this configuration.
 #
 # NO APPLE CODE SHIPS IN THIS REPOSITORY. The "anchor" strings below are short
@@ -69,6 +75,12 @@ ISSUB_FIND  = b"isSubscribed(){return this.subscriptionStatus===He.Enabled}"
 ISSUB_REPL  = b"isSubscribed(){return!0}"
 METRICS_FIND = b"if(e&&e.disabled)return"
 METRICS_REPL = b"if(!e||e.disabled)return"
+# auth-warmup-retry: re-send the hand-off at 1.5/4/9s (additive, offset > flip)
+AUTHRETRY_FIND = b'ne.C.onTokenUpdated((()=>(0,re.h)(e.cookies,e.iTunes.getBagValue("countryCode"),e.musicSubscription)))}async setupAccountLinking'
+AUTHRETRY_REPL = b'ne.C.onTokenUpdated((()=>(0,re.h)(e.cookies,e.iTunes.getBagValue("countryCode"),e.musicSubscription)));for(const _t of[1500,4000,9000])setTimeout((()=>{try{(0,re.h)(e.cookies,e.iTunes.getBagValue("countryCode"),e.musicSubscription)}catch(_){}}),_t)}async setupAccountLinking'
+# unconditional music-user-token header (length-neutral: 28 -> 28 bytes)
+MUTHDR_FIND = b'else c["music-user-token"]=a'
+MUTHDR_REPL = b'a&&(c["music-user-token"]=a)'
 
 
 def die(msg):
@@ -119,6 +131,18 @@ def build_launcher(data: bytes, mut: str, storefront: str) -> bytes:
     if out.count(ISSUB_FIND) != 1:
         die("subscription-gate anchor not found exactly once")
     out = out.replace(ISSUB_FIND, ISSUB_REPL, 1)
+
+    # 4. auth warm-up retry: re-send the first-party Authenticate hand-off at
+    #    1.5/4/9s after music-service init, reusing the app's own re.h call, so
+    #    the first playback attempt does not race the one-shot native hand-off.
+    if out.count(AUTHRETRY_FIND) != 1:
+        die("auth-warmup-retry anchor not found exactly once")
+    out = out.replace(AUTHRETRY_FIND, AUTHRETRY_REPL, 1)
+
+    # 5. unconditional music-user-token header (first-party path, not only legacy)
+    if out.count(MUTHDR_FIND) != 1:
+        die("mut-header anchor not found exactly once")
+    out = out.replace(MUTHDR_FIND, MUTHDR_REPL, 1)
     return out
 
 

@@ -35,6 +35,20 @@
           "find": "isSubscribed(){return this.subscriptionStatus===He.Enabled}",
           "replace": "isSubscribed(){return!0}",
           "note": "Reports the subscription as active. The owner must already hold an active paid subscription; Apple's servers still enforce it on the real token for every library and playback call. This only works around the app's offline subscriptionCapabilities probe, which is unreliable on a non-Apple device. (Observed: the app's own developer token does return Premium here, so this is a reliability backstop, not a forgery.)"
+        },
+        {
+          "id": "auth-warmup-retry",
+          "find": "ne.C.onTokenUpdated((()=>(0,re.h)(e.cookies,e.iTunes.getBagValue(\"countryCode\"),e.musicSubscription)))}async setupAccountLinking",
+          "replace": "ne.C.onTokenUpdated((()=>(0,re.h)(e.cookies,e.iTunes.getBagValue(\"countryCode\"),e.musicSubscription)));for(const _t of[1500,4000,9000])setTimeout((()=>{try{(0,re.h)(e.cookies,e.iTunes.getBagValue(\"countryCode\"),e.musicSubscription)}catch(_){}}),_t)}async setupAccountLinking",
+          "length_neutral": false,
+          "note": "Re-sends the first-party Authenticate hand-off (re.h) at 1.5/4/9s after music-service init, reusing the app's own call and its onTokenUpdated pattern. Fixes the FairPlay/Authenticate warm-up race: the native hand-off is one-shot and resolves on dispatch, not on native ingest, so the first play could fire before credentials landed ('content can't be played... no longer available', which cleared on a second press). Anchor is at an offset past the flip (17530), so the additive growth does not move the flip byte. Validated on-console 2026-12-01 (fw 12.00): the first play works, no double-press."
+        },
+        {
+          "id": "unconditional-mut-header",
+          "find": "else c[\"music-user-token\"]=a",
+          "replace": "a&&(c[\"music-user-token\"]=a)",
+          "length_neutral": true,
+          "note": "Attaches the Music-User-Token request header in BOTH the first-party and legacy branches (guarded on a non-empty token). In the forced first-party path the header was set only in the legacy else-branch, so it was omitted entirely; the native player received the token only via payload.mut and the apple.com cookie jar. Length-neutral (28 -> 28 bytes). A safe backstop paired with auth-warmup-retry. Note: a dead token still returns HTTP 403 (re-seed, do not retry)."
         }
       ]
     },
@@ -53,7 +67,9 @@
     }
   },
   "known_quirks": [
-    "First 2-3 playback attempts after a cold boot can fail with 'the content can't be played... you don't have access or it's no longer available'. This is a native FairPlay/Authenticate warm-up race (the auth hand-off is a one-shot startup snapshot with no retry on failure), not an entitlement problem; it self-heals after the session warms up. Optional robustness edits (unconditional music-user-token header; re-send Authenticate on the native 'Initialized' event) are documented in docs/ but not applied by default pending on-console verification."
+    "The 'content can't be played... you don't have access or it's no longer available' warm-up race (a one-shot native FairPlay/Authenticate hand-off with no retry) is FIXED by the auth-warmup-retry and unconditional-mut-header edits above, applied by default and validated on-console (fw 12.00, 2026-12-01): the first play now works without a second press.",
+    "Music videos play audio only (black video). PS5 Apple Music routes music videos through PlayReady DRM, which depends on PlayStation/PSN-brokered secure video provisioning that does not function on a PSN-signed-out jailbroken console. Confirmed on-console 2026-12-01: forcing FairPlay for video (routing around PlayReady) still yields black video, so it is the native protected/secure video-decode path, not the DRM key system - the same class of limitation that blanks Netflix/Disney+ protected video on jailbroken PS5s. Not fixable from the frontend; songs are unaffected.",
+    "The PS5 Control Center 'Music' card shows the Apple Music source as 'Sign In' and routes to a PSN sign-in that fails offline (NW-102261-2). That card is a separate system app (CustomMusicCore / NPXS40186) running its own stock, unpatched copy of this frontend, and its 'Sign In' affordance is native PlayStation UI, not reachable by this patch. Control playback from inside the app or the media quick-menu instead. (spotless documents the same limitation for Spotify.)"
   ],
   "credits": "Approach modeled on spotless (github.com/abhi245y/spotless, GPL-3.0)."
 }

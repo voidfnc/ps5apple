@@ -197,10 +197,13 @@ Apple Music again. If it repeats, see [The diagnostics report](#the-diagnostics-
 
 ## Playback fails right after a cold boot
 
-The first two or three plays after a cold boot can fail with "the content can't be played... you
-don't have access or it's no longer available" and then work. This is a known warm-up quirk in the
-app's native playback authorisation, not a problem with your subscription. Try the track again a
-couple of times. If it never recovers, close and reopen Apple Music.
+Fixed in **v0.1.2**. Earlier builds could fail the first two or three plays after a cold boot with
+"the content can't be played... you don't have access or it's no longer available", then work — a
+warm-up race in the app's native playback authorisation, not a problem with your subscription. The
+v0.1.2 patch re-sends the auth hand-off a few times at startup and always attaches the
+music-user-token header, so the first play works (validated on-console, fw 12.00). If you are on an
+older build and see this, update to v0.1.2 — or try the track again a couple of times, or close and
+reopen Apple Music.
 
 ## "Apple Music version not recognized"
 

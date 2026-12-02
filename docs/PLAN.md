@@ -205,11 +205,12 @@ corrupted.
   sign-in screen. After about ten seconds the watcher closes and reopens the app automatically, patched.
   If the automatic reopen cannot run, a toast asks you to open the app manually — the overlay is already
   staged, so that launch is patched.
-- **Playback warm-up after a cold boot.** The first two or three plays can fail with "the content can't
-  be played… you don't have access or it's no longer available", then succeed. This is a native
-  FairPlay/auth warm-up race (a one-shot startup hand-off with no retry on failure), not an entitlement
-  problem; it self-heals once the session warms up. Optional robustness edits are possible but not
-  applied by default pending verification.
+- **Playback warm-up after a cold boot — FIXED in v0.1.2.** Earlier builds could fail the first two or
+  three plays after a cold boot with "the content can't be played… you don't have access or it's no
+  longer available", then succeed — a native FairPlay/auth warm-up race (a one-shot startup hand-off
+  with no retry). The default patch now re-sends the hand-off at 1.5/4/9 s after music-service init and
+  always attaches the music-user-token header (`auth-warmup-retry` + `unconditional-mut-header` edits);
+  validated on-console (fw 12.00), plays first try.
 
 ---
 

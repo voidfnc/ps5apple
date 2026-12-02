@@ -59,9 +59,9 @@
 
 /* ---- locked-in regression values --------------------------------------- */
 
-#define EXPECT_SYNTH_ORIG_SHA   "73d9bde1ca1e45645268ccc4e6a1c619661656a487780a787ad5763bf0724c39"
-#define EXPECT_LAUNCHER_SHA     "639085d09b0255aebe4fb4ea8b6ce45ecb1b4992fcd7a5674bac736d9f62b31a"
-#define EXPECT_LAUNCHER_ALT_SHA "78f2502fb667c997791a03b2255516fd2ca7ee38bf4a9b30e4ea916bedacf4cf"
+#define EXPECT_SYNTH_ORIG_SHA   "fd36bacb952efcb8738a96b5d8495c04d400533275eca5d1a723891aa1e08d02"
+#define EXPECT_LAUNCHER_SHA     "a4dd23b71b00ec4400b4a848dfa73d811656d1e1a7a1f069eb2fa7e57372eeed"
+#define EXPECT_LAUNCHER_ALT_SHA "3852f03fad74ec1dae8a0d7ba68c5afeb7b5673f8837bbd4ad467f4a2841bf98"
 #define EXPECT_METRICS_SHA      "214a0be5ff3aeca2d2eb3c9cc316dd9cab829a4323e7ab3a6014e625b5f8c908"
 #define EXPECT_UUID             "3dfb1795-7517-8775-bf24-65b46219a06e"
 
@@ -79,10 +79,16 @@
 #define SEED_ANCHOR  "const t=e.get(We.d.AMSKIT_LOCAL_STORAGE_VERSION_KEY,null,null);"
 #define ISSUB_FIND   "isSubscribed(){return this.subscriptionStatus===He.Enabled}"
 #define METRICS_FIND "if(e&&e.disabled)return"
+#define AUTHRETRY_FIND "ne.C.onTokenUpdated((()=>(0,re.h)(e.cookies,e.iTunes.getBagValue(\"countryCode\"),e.musicSubscription)))}async setupAccountLinking"
+#define MUTHDR_FIND  "else c[\"music-user-token\"]=a"
 #define FLIP_AT      17498
 #define SEED_AT      82288
 #define ISSUB_AT     86684
 #define METRICS_AT   4096
+/* Past ISSUB_AT and clear of the prefix-untouched check [flip,seed) and the
+ * mutation offsets (200000/300000/400000/500000); non-overlapping. */
+#define MUTHDR_AT    120000
+#define AUTHRETRY_AT 150000
 
 /* ---- harness ------------------------------------------------------------ */
 
@@ -155,6 +161,8 @@ make_synth_launcher(void) {
   memcpy(b + FLIP_AT, FLIP_FIND, sizeof FLIP_FIND - 1);
   memcpy(b + SEED_AT, SEED_ANCHOR, sizeof SEED_ANCHOR - 1);
   memcpy(b + ISSUB_AT, ISSUB_FIND, sizeof ISSUB_FIND - 1);
+  memcpy(b + MUTHDR_AT, MUTHDR_FIND, sizeof MUTHDR_FIND - 1);
+  memcpy(b + AUTHRETRY_AT, AUTHRETRY_FIND, sizeof AUTHRETRY_FIND - 1);
   return b;
 }
 
