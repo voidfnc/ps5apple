@@ -208,7 +208,9 @@ Honest caveats, because only firmware 12.00 has actually been tested:
   definition; the anchors are not assumed to survive between app versions.
 
 For the full version→firmware table, the per-firmware install ceiling, the `CE-100096-6` analysis, and
-the compatibility roadmap, see **[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)**.
+the compatibility roadmap, see **[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)**. For a full console
+walkthrough on firmware 14.00 to 14.42 (ElNino), see
+**[docs/CONSOLE_GUIDE_14_00_PLUS.md](docs/CONSOLE_GUIDE_14_00_PLUS.md)**.
 
 ## How it works
 
