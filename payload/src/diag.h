@@ -59,7 +59,7 @@ typedef struct diag_facts {
   long long   expected_metrics_size;
 
   /* console / app (best-effort; "unknown" is fine) */
-  const char *fw;            /* "12.00" or "unknown" */
+  const char *fw;            /* "14.42" or "unknown" */
   const char *app_version;   /* "01.000.035" or "unknown" */
 
   /* installed launcher.js */

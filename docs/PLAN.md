@@ -151,12 +151,13 @@ Two independent questions decide whether ps5apple runs for you: **what firmware 
 
 ### Firmware (the payload)
 
-The payload is built to run across the current jailbreak window, **fw 7.00–13.60** (the Relapse chain,
-which also covers PS5 Slim and Pro; 14.00+ has no public jailbreak). The ps5-payload-dev SDK binds
-system functions at runtime, so **one prebuilt `ps5apple.elf` is meant to run across that whole
-range** — there are no per-firmware builds. Sandbox and mount handling is written defensively: the app
-sandbox is discovered by scanning `/mnt/sandbox`, and the live mount is checked with `statfs` rather
-than assuming a fixed layout.
+The payload is built to run across the current jailbreak window, **fw 7.00–14.42**: Relapse on
+7.00–13.60 and ElNino on 14.00–14.42, both covering PS5 Slim and Pro. It uses the updated
+ps5-payload-dev SDK, whose runtime carries the kernel offsets for 14.00, 14.10, 14.20, 14.22, 14.23,
+14.40 and 14.42. The SDK binds system functions at runtime, so **one prebuilt `ps5apple.elf` is
+meant to run across that whole range** — there are no per-firmware builds. Sandbox and mount
+handling is written defensively: the app sandbox is discovered by scanning `/mnt/sandbox`, and the
+live mount is checked with `statfs` rather than assuming a fixed layout.
 
 Only firmware **12.00** has actually been tested. The parts most likely to need attention on another
 firmware are the overlay mount onto the live app sandbox and the app-relaunch launch-context ABI; both
@@ -169,7 +170,7 @@ Only Apple Music **01.000.035** is supported — the payload refuses any other b
 versions map to a *minimum* firmware (`.035`→12.00, `.036`→12.40, `.037`→12.70, `.038`→13.00,
 `.039`→14.00), and PlayStation's required firmware is a floor, not an exact match, so **01.000.035 is
 expected to install and run on firmware newer than 12.00 and the patch applies unchanged** — tested
-only on 12.00 and expected across 12.00–13.60, with the open risk **above firmware 12.40**, where a
+only on 12.00 and expected across 12.00–14.42, with the open risk **above firmware 12.40**, where a
 reported online media-app license check (`CE-100096-6`) could interfere. See
 [COMPATIBILITY.md](COMPATIBILITY.md) for the full version→firmware table and the per-firmware install
 ceiling.

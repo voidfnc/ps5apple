@@ -7,16 +7,16 @@ against PlayStation's firmware list and PS5 jailbreak references on **2026-12-01
 
 ## TL;DR
 
-- **Install Apple Music `01.000.035` whatever your jailbroken firmware is (12.00 – 13.60).** It only
+- **Install Apple Music `01.000.035` whatever your jailbroken firmware is (12.00 – 14.42).** It only
   *requires* firmware 12.00, so it installs across the whole modern jailbreak range, and its frontend
   is the exact build ps5apple already patches — **one app version, one patch, the whole range**. Do
   **not** install a newer build just because your firmware allows it; a newer frontend would fail the
   patch's hash check.
-- The newest version that can run on **any** jailbroken console is `01.000.038` (needs fw 13.00);
-  `01.000.039` needs fw 14.00, which has **no public jailbreak**.
+- The newest version on the archive is `01.000.039`, which needs fw 14.00 and is installable on
+  14.00 – 14.42 (ElNino). ps5apple still only patches `01.000.035`, so install `.035` there too.
 - **Open risk above fw 12.40:** community sources report an online media-app licence check
   (`CE-100096-6`) starting at firmware **12.60**. Apple Music is not named in those reports, but it is
-  unverified — a signed-out console on 12.60 – 13.60 needs a real test before we promise it works.
+  unverified — a signed-out console on 12.60 – 14.42 needs a real test before we promise it works.
 
 ## Full version → firmware map (PPSA03622, EU, `EP6365-PPSA03622_00-1110386640607292`)
 
@@ -24,10 +24,10 @@ Required firmware is a **minimum**. Apple Music launched on PS5 on **2021-10-27*
 ([PlayStation Blog](https://blog.playstation.com/2021/10/27/apple-music-launches-on-ps5-today/)).
 Latest build is `01.000.039`.
 
-| Version | Min firmware | PKG size | Date added | On a jailbroken console (≤ 13.60)? |
+| Version | Min firmware | PKG size | Date added | On a jailbroken console? |
 |---|---|---|---|---|
-| 01.000.039 | 14.00.00.39 | 91.7 MB | 2026-10-02 | ❌ no jailbreak for fw 14.00 |
-| 01.000.038 | 13.00.00.40 | 130.3 MB | 2026-03-30 | ✅ newest installable on a JB console |
+| 01.000.039 | 14.00.00.39 | 91.7 MB | 2026-10-02 | ⚠️ installable on fw 14.00 – 14.42 (ElNino); not patched — use `.035` |
+| 01.000.038 | 13.00.00.40 | 130.3 MB | 2026-03-30 | ✅ newest installable on fw 13.00 – 13.60 |
 | 01.000.037 | 12.70.00.01 | 130.9 MB | 2026-02-26 | ✅ |
 | 01.000.036 | 12.40.00.09 | 130.1 MB | 2026-01-14 | ✅ |
 | **01.000.035** | **12.00.00.43** | 129.9 MB | 2025-09-25 | ✅ **ps5apple's supported build** |
@@ -68,16 +68,18 @@ you can install, but you can always install an older build:
 | 12.40 – 12.6x | `01.000.036` |
 | 12.70 | `01.000.037` |
 | 13.00 – 13.60 | `01.000.038` |
-| 14.00+ | `01.000.039` — but no jailbreak exists |
+| 14.00 – 14.42 | `01.000.039` (ps5apple still expects `.035`) |
 
-The jailbreak window is **fw 7.00 – 13.60** (the Relapse chain, published 2026-09-29, covering PS5
-Slim and Pro). Firmware 14.00 and later has no public method.
+The jailbreak window is **fw 7.00 – 14.42**: the Relapse chain covers 7.00 – 13.60 (published
+2026-09-29, PS5 Slim and Pro included), and ElNino covers 14.00, 14.10, 14.20, 14.22, 14.23, 14.40
+and 14.42 (December 2026). The ps5apple payload is built with the updated ps5-payload-dev SDK, whose
+runtime carries the kernel offsets for all of those builds.
 
 ## Why `01.000.035` is the right single target
 
 Two facts combine in our favour:
 
-1. `01.000.035` requires only firmware **12.00**, so **every** console in the 12.00 – 13.60 jailbreak
+1. `01.000.035` requires only firmware **12.00**, so **every** console in the 12.00 – 14.42 jailbreak
    range can install it.
 2. Apple Music ships its MusicKit-JS **frontend inside the package** (it is not fetched from a CDN at
    runtime), and that frontend is identical for a given app version. So a user on firmware 13.00 who
@@ -102,7 +104,7 @@ This is the one real threat to broad firmware support, and it is **unverified fo
   Music is not named**, and it has no known exploit use, so it may not be targeted.
 - **Documented-safe range:** firmware **12.00 – 12.4x** is the only range where community sources
   describe media apps running on a signed-out console with local account activation alone.
-- **Open question:** whether `01.000.035` – `.038` launch offline on firmware 12.60 – 13.60. Our own
+- **Open question:** whether `01.000.035` launches offline on firmware 12.60 – 14.42. Our own
   console is on 12.00, so **we cannot test this** — it needs a community tester with a higher-firmware
   jailbroken console signed out of PSN. No workaround is documented beyond staying below 12.60;
   [`offact`](https://github.com/ps5-payload-dev/offact) makes no claim about media-app licences.
@@ -113,8 +115,8 @@ Ordered by value vs. effort:
 
 1. **Document the universal `.035` guidance (done in this release).** Tell every user to install
    `.035` whatever their firmware. No code, biggest reach.
-2. **Verify the 12.60 – 13.60 licence question.** Get a tester to confirm `.035` launches offline on
-   a > 12.40 console. If it does, we genuinely cover 12.00 – 13.60; if not, the honest ceiling is
+2. **Verify the 12.60 – 14.42 licence question.** Get a tester to confirm `.035` launches offline on
+   a > 12.40 console. If it does, we genuinely cover 12.00 – 14.42; if not, the honest ceiling is
    12.40.
 3. **Downward support for sub-12.00 jailbroken consoles.** Users on fw 7.00 – 11.60 cannot install
    `.035`; they need an older build (`.034` at 11.60 down to `.020` at 7.01). Each target needs its
@@ -145,7 +147,9 @@ for the package route.
 - PlayStation firmware list — <https://www.playstation.com/support/hardware/ps5/system-software-info/>
   (fw 12.00, 12.40, 12.60, 12.70, 13.00, 13.60, 14.x all exist).
 - Apple Music PS5 launch — <https://blog.playstation.com/2021/10/27/apple-music-launches-on-ps5-today/>.
-- PS5 jailbreak firmware window (Relapse, 7.00 – 13.60) — community jailbreak references, 2026.
+- PS5 jailbreak firmware window: Relapse (7.00 – 13.60) and ElNino (<https://github.com/BreadJS/elnino>,
+  14.00, 14.10, 14.20, 14.22, 14.23, 14.40, 14.42) — community jailbreak references, December 2026.
+- ps5-payload-dev SDK (<https://github.com/ps5-payload-dev/sdk>) — runtime kernel offsets through 14.42.
 - `CE-100096-6` — Sony support page (generic) and psdevwiki Vulnerabilities (the media-app licence
   claim, single-sourced, unverified for Apple Music).
 
