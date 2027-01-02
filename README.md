@@ -22,10 +22,11 @@ recognised, and playback runs through the console's native player — with no PS
 
 **Status:** verified on firmware **12.00**, Apple Music app **01.000.035** — signs in, loads the real
 library and playlists, recognises an active subscription, and plays, console signed out of PSN. The
-payload is built to run across the current jailbreak window (**fw 7.00–13.60**, the Relapse chain);
-it is **tested only on 12.00** so far — other firmwares are expected to work but unverified (see
-[Firmware support](#firmware-support)). An earlier build could crash the whole console on app close
-(a delivery-watcher unmount race); that is **fixed and validated on-console** (2026-11-30). The first launch after install is unpatched by design
+payload is built to run across the current jailbreak window (**fw 7.00–14.42**: the Relapse chain
+through 13.60, ElNino on 14.00–14.42); it is **tested only on 12.00** so far — other firmwares are
+expected to work but unverified (see [Firmware support](#firmware-support)). An earlier build could
+crash the whole console on app close (a delivery-watcher unmount race); that is **fixed and
+validated on-console** (2026-11-30). The first launch after install is unpatched by design
 while the overlay stages; the watcher then closes and reopens Apple Music for you, patched; see
 [Known quirks](#known-quirks) and [Delivery notes](#delivery-notes).
 
@@ -36,16 +37,15 @@ offline-from-PSN.
 
 ## Will this work on my PS5?
 
-Three things decide it — **a jailbroken console, firmware 12.00–13.60, and Apple Music `01.000.035`:**
+Three things decide it — **a jailbroken console, firmware 12.00–14.42, and Apple Music `01.000.035`:**
 
 | Your PS5 | Works? |
 |---|---|
-| Jailbroken · firmware **12.00–13.60** · Apple Music **`01.000.035`** | ✅ **Yes** — this is the supported setup |
+| Jailbroken · firmware **12.00–14.42** · Apple Music **`01.000.035`** | ✅ **Yes** — this is the supported setup |
 | Jailbroken, but a **newer** Apple Music (`.036`+) is installed | ⚠️ Install **`.035`** instead — newer builds fail the patch's safety check |
-| Firmware **14.00 or newer** | ❌ No public jailbreak exists for 14.00+ |
 | Console **not jailbroken** | ❌ Requires a jailbroken PS5 |
 
-**Just install Apple Music `01.000.035` — on any firmware from 12.00 to 13.60.** It is the single
+**Just install Apple Music `01.000.035` — on any firmware from 12.00 to 14.42.** It is the single
 version this patch supports, and because it only *requires* firmware 12.00 it installs across the
 whole jailbreak range. Get it from the **[prosperopatches archive](https://prosperopatches.com/PPSA03622)**
 (it redirects to Sony's own CDN; this project hosts nothing).
@@ -64,7 +64,7 @@ reproduce our result.
 | | What we run / tested | How to check yours |
 |---|---|---|
 | **Console firmware** | **12.00** (tested) | Settings → System → System Software → Console Information |
-| **Jailbreak** | Relapse chain + an ELF loader (Payload Manager / etaHEN / elfldr) | — |
+| **Jailbreak** | Relapse (fw ≤ 13.60) or ElNino (fw 14.00–14.42) + an ELF loader (Payload Manager / etaHEN / elfldr) | — |
 | **Apple Music app** | **`01.000.035`** (requires fw ≥ `12.00.00.43`), title **`PPSA03622`** | Options on the app tile → **Information** |
 | **`app/launcher.js`** | 1 268 865 bytes · SHA-256 `bcc6c3…4911cf60` | hash your dump; full value in `hashes/applemusic-PPSA03622-01.000.035.json` |
 | **`app/Metrics.js`** | 13 380 bytes · SHA-256 `3773f7…1ce6b97d` | same file |
@@ -80,12 +80,12 @@ licensing on a PSN-offline console, is in
 
 > **Keep it on `01.000.035`.** Turn off automatic app updates so the build is not silently replaced
 > with one the patch does not recognise (newer app builds also raise the required firmware:
-> `.036`→12.40, `.037`→12.70, `.038`→13.00). If the payload ever reports *patch not applied (version
+> `.036`→12.40, `.037`→12.70, `.038`→13.00, `.039`→14.00). If the payload ever reports *patch not applied (version
 > not recognized)*, your app build differs from the table above — see
 > [Troubleshooting](docs/TROUBLESHOOTING.md#apple-music-version-not-recognized), which explains the
 > token-free diagnostics report that tells you exactly what was found.
 
-Other firmwares in the jailbreak window (7.00–13.60) are **expected** to work on the same app build
+Other firmwares in the jailbreak window (7.00–14.42) are **expected** to work on the same app build
 but are **unverified** — see [Firmware support](#firmware-support) for the honest caveats.
 
 ## What it does not do
@@ -98,8 +98,9 @@ but are **unverified** — see [Firmware support](#firmware-support) for the hon
 
 ## Install and use
 
-You need: a jailbroken PS5 with an ELF loader (the current Relapse chain covers fw 7.00–13.60;
-tested here on 12.00), Apple Music `01.000.035` installed, and an active Apple Music subscription.
+You need: a jailbroken PS5 with an ELF loader (Relapse covers fw 7.00–13.60; ElNino covers
+14.00–14.42; tested here on 12.00), Apple Music `01.000.035` installed, and an active Apple Music
+subscription.
 **A phone is optional** — the recommended setup happens entirely on the console, in the PS5's own web
 browser, with your controller.
 
@@ -177,9 +178,10 @@ positions — **never** your `media-user-token`, Apple ID, account, console seri
 
 ## Firmware support
 
-The payload targets the **current jailbreak window, fw 7.00–13.60** (the Relapse chain, which also
-covers PS5 Slim and Pro; 14.00+ has no public jailbreak). It is built with the
-[ps5-payload-dev SDK](https://github.com/ps5-payload-dev/sdk), which binds system functions at
+The payload targets the **current jailbreak window, fw 7.00–14.42** — the Relapse chain through
+13.60 and ElNino on 14.00–14.42, both covering PS5 Slim and Pro. It is built with the updated
+[ps5-payload-dev SDK](https://github.com/ps5-payload-dev/sdk), whose runtime carries the kernel
+offsets for 14.00, 14.10, 14.20, 14.22, 14.23, 14.40 and 14.42. The SDK binds system functions at
 runtime, so **one prebuilt `ps5apple.elf` is meant to run across that whole range** — there are no
 per-firmware builds. Sandbox and mount handling is written defensively (it discovers the app's
 sandbox by scanning `/mnt/sandbox` and checks the live mount), rather than assuming a fixed layout.
@@ -188,19 +190,20 @@ Honest caveats, because only firmware 12.00 has actually been tested:
 
 - **Other firmwares are expected to work but unverified.** The parts most likely to need attention
   on a different firmware are the overlay mount onto the live app sandbox and the app-relaunch call;
-  both are guarded, but only a real test on each firmware confirms them. Reports are welcome.
+  both are guarded, but only a real test on each firmware confirms them. Reports are welcome —
+  especially from a 14.00–14.42 console running ElNino and its ELF loader.
 - **Install `01.000.035` whatever your firmware — do not install a newer build.** Only Apple Music
   **01.000.035** is supported (the payload refuses any other build by hash). PlayStation's
   required-firmware is a *minimum*, and `01.000.035` only requires fw 12.00, so it installs across the
-  **entire** 12.00 – 13.60 jailbreak range; because Apple Music ships its frontend inside the package,
+  **entire** 12.00 – 14.42 jailbreak range; because Apple Music ships its frontend inside the package,
   that one build is the same frontend the patch already handles — **one app version, one patch, the
-  whole range**. If your firmware would let you install `.036`–`.038`, don't: a newer frontend fails
+  whole range**. If your firmware would let you install `.036`–`.039`, don't: a newer frontend fails
   the hash check.
 - **Unverified above fw 12.40.** `01.000.035` is expected to run on firmware newer than 12.00 with the
   patch unchanged, but only 12.00 has been tested, and community sources report an online media-app
   licence check (`CE-100096-6`) starting at fw **12.60** that *could* block a signed-out console
   (Apple Music is not named in those reports, so it may be unaffected — but it needs a real test). If
-  you are on 12.60 – 13.60 and `01.000.035` installs and signs in, please report back.
+  you are on 12.60 – 14.42 and `01.000.035` installs and signs in, please report back.
 - Supporting a different Apple Music version would need a fresh dump of that version and its own patch
   definition; the anchors are not assumed to survive between app versions.
 

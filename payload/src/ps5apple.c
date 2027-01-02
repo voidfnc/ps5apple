@@ -63,6 +63,7 @@
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <ps5/kernel.h>
 
 #include "sha256.h"
 #include "http_server.h"
@@ -1779,8 +1780,15 @@ static void
 write_diag_report(const char *reason, const char *code, const char *sb) {
   diag_facts_t f;
   char fstype[32] = "unknown";
+  char fw[8] = "unknown";
+  uint32_t fwver = kernel_get_fw_version();
   uint8_t *lb = NULL, *mb = NULL;
   size_t lsz = 0, msz = 0;
+
+  if (fwver) {
+    snprintf(fw, sizeof fw, "%x.%02x", (fwver >> 24) & 0xff,
+             (fwver >> 16) & 0xff);
+  }
 
   memset(&f, 0, sizeof f);
   f.reason = reason;
@@ -1790,7 +1798,7 @@ write_diag_report(const char *reason, const char *code, const char *sb) {
   f.expected_launcher_sha256 = SP_LAUNCHER_ORIG_SHA;
   f.expected_launcher_size = (long long)SP_LAUNCHER_ORIG_SIZE;
   f.expected_metrics_size = (long long)SP_METRICS_ORIG_SIZE;
-  f.fw = "unknown";
+  f.fw = fw;
   f.app_version = "unknown";
   f.launcher_size = -1;
   f.metrics_size = -1;

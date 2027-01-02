@@ -37,7 +37,7 @@ Steps 1–5 are spelled out below.
 You need:
 
 - A **jailbroken PS5** with an ELF loader and Debug Settings enabled — Payload Manager, etaHEN, or
-  elfldr all qualify.
+  elfldr all qualify. Relapse covers fw 7.00–13.60; ElNino covers fw 14.00–14.42.
 - A **PC**. The download/merge tools are Windows-friendly; the merger is plain Python and runs
   anywhere.
 - **Either** a USB stick formatted **exFAT** (for the console-side install) **or** the PS5Upload
@@ -57,10 +57,11 @@ hash-checks the app and refuses any other version rather than mis-patch it.
 Why this exact build: `01.000.035` (≈130 MB, required firmware `12.00.00.43`) is the **highest
 Apple Music build that runs on firmware 12.00**. PlayStation's "required firmware" is a *minimum*, so
 `01.000.035` is also expected to install on firmware newer than 12.00 — that's why one app version is
-meant to cover the whole jailbreak range. **Install `01.000.035` even if your firmware would allow a
-newer build**; newer builds raise the firmware floor (`.036`→12.40, `.037`→12.70, `.038`→13.00,
-`.039`→14.00) and are **not** supported by the patch. The full version→firmware table and the
-firmware caveats are in [COMPATIBILITY.md](COMPATIBILITY.md).
+meant to cover the whole jailbreak range (12.00–14.42). **Install `01.000.035` even if your firmware
+would allow a newer build**; newer builds raise the firmware floor (`.036`→12.40, `.037`→12.70,
+`.038`→13.00, `.039`→14.00) and are **not** supported by the patch. On fw 14.00–14.42 the newest
+installable build is `.039`; install `.035` anyway — the patch only accepts that frontend. The full
+version→firmware table and the firmware caveats are in [COMPATIBILITY.md](COMPATIBILITY.md).
 
 ### Where it comes from
 
