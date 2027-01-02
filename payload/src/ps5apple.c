@@ -88,7 +88,7 @@ static void try_cookie_jar_mut(void);
 #define SEED_TMP       DATA_DIR "/seed.json.tmp"
 #define STAGE_MARKER   OVERLAY "/.staged"
 
-#define PS5APPLE_VERSION "0.1.0"
+#define PS5APPLE_VERSION "0.1.4"
 #define DIAG_DIR       DATA_DIR "/diag"
 #define DIAG_LATEST    DIAG_DIR "/latest.txt"
 #define DIAG_TMP       DIAG_DIR "/latest.txt.tmp"

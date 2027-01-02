@@ -230,8 +230,9 @@ LAN address is known**, the payload opens a **diagnostics page on the TV** in th
 writes the same report to `/data/ps5apple/diag-latest.txt`. You can also open it from your phone at
 `http://<ps5-ip>:19210/diagnostics` — it has **Copy** and **Download** buttons.
 
-The report is **token-free by construction**. It lists the payload version, the firmware/app-version
-fields (currently reported as `unknown`), file **sizes**, **SHA-256** fingerprints, patch-anchor
+The report is **token-free by construction**. It lists the payload version, the console firmware
+(`fw=14.42` and so on, reported since v0.1.4 — older builds show `unknown`; the app-version field
+is still `unknown`), file **sizes**, **SHA-256** fingerprints, patch-anchor
 positions, and seed/mount **status flags** — and **never** your `media-user-token`, Apple ID,
 account, console serial, or IP address. It is never uploaded anywhere; you share it only if you
 choose to. A "version not recognized" report shows `reason=hash_gate`, your installed `launcher.js`

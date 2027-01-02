@@ -118,6 +118,11 @@ cd payload
 make
 ```
 
+The SDK must be current enough to carry the firmware 14.x kernel offsets and
+`kernel_get_fw_version()` — build it from source at commit `ca939c8` or newer. The tagged SDK
+releases up to **v0.50** predate the 14.23/14.40/14.42 offsets, so a release tarball is **not**
+enough for a 14.x-capable build.
+
 Produces `ps5apple.elf` (the resident watcher + HTTP capture server) and `amunmount.elf` (the
 emergency unmount helper), both git-ignored. Send `ps5apple.elf` with your ELF loader; the
 first-run flow (sign in on the TV, or from a phone) is described in the top-level
